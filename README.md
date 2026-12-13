@@ -1,5 +1,7 @@
 # 桃花源记 · PicoPako
 
+[本地原场景全空间预览与操作说明](本地全空间版.md) 支持四种画面和完整朗读。下面介绍原有的三景轻量版。
+
 陶渊明古文的独立 WebXR 改编。沿武陵桃溪、山口和村庄三处定点观景；景物是真的三维体块，固定在世界里，不跟随视线转动。河流、桃树山石、村舍、田垄、落花均为这个版本新写的程序化内容。配乐和朗读均未沿用，正常运行不向外站取资源。
 
 感谢宝玉 Jim Liu 的[同题网页](https://github.com/JimLiu/taohuayuan)带来的网页创作启发。本版**不是该项目的移植**，未复制或分发其源码、模型、贴图、录音、字幕、镜头或视频。古文来自陶渊明[《桃花源记》](https://zh.wikisource.org/wiki/桃花源記)，英文句子为本项目新译；所用 [Three.js](https://github.com/mrdoob/three.js) MIT 许可随包见 [vendor/LICENSE-three.txt](vendor/LICENSE-three.txt)。

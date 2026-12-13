@@ -1,0 +1,143 @@
+--- a/main.js
++++ b/main.js
+@@ -1,2 +1,4 @@
++import {installTour} from '../stereo.mjs';
++let tour;
+ import {startGL} from './device.js';
+ import {startGPU} from './native.js';
+@@ -183,4 +185,5 @@
+ document.addEventListener('visibilitychange',()=>{last=0;dirty=true});
+ function draw(now){
++  if(tour?.active)return;
+   const t=audio.currentTime;
+   if(dirty||current!==t){
+@@ -218,4 +221,5 @@
+ }
+ function releaseEngine(){
++  tour?.dispose();tour=null;
+   cancelAnimationFrame(busy);
+   fingers.clear();
+@@ -244,4 +248,12 @@
+   if(engine.device)engine.device.lost.then(info=>{if(info.reason!=='destroyed')lost()});
+   controls();
++  if(engine.gl && navigator.xr){
++    tour=installTour(engine, {
++      audio, toggle, seek, sections:viewingSections, ink, inkCanvas,
++      subtitles:()=>visible, level:()=>quality, style,
++      onExit(){reset();last=0;wake();draw(performance.now())},
++      onEnter(){cancelAnimationFrame(busy);fingers.clear()}
++    });
++  }
+ }
+ function title(){
+@@ -250,5 +262,5 @@
+   document.body.dataset.style=style;
+   $('#brand').textContent=label;
+-  const home=location.protocol==='file:'?'../index.html':'../';
++  const home='../index.html';
+   $('#back').href=$('.loader-back').href=home+'?style='+style;
+   if(location.protocol==='file:'){
+@@ -270,5 +282,5 @@
+ let changing=false;
+ async function switchEdition(next){
+-  if(next===style||changing||!engine)return;
++  if(next===style||changing||!engine||tour?.active)return;
+   changing=true;
+   const playing=!audio.paused;
+@@ -289,5 +301,6 @@
+     title();progress(0);
+     canvas.dataset.style=style;
+-    const native=Boolean(navigator.gpu)&&url.get('gpu')!=='gl';
++    const immersive=await navigator.xr?.isSessionSupported('immersive-vr').catch(()=>false);
++    const native=!immersive&&Boolean(navigator.gpu)&&url.get('gpu')!=='gl';
+     // Avoid downloading a large scene on devices with no usable renderer.
+     if(!native&&!canvas.getContext('webgl2',{powerPreference:'high-performance',antialias:false,alpha:false})){
+--- a/device.js
++++ b/device.js
+@@ -96,11 +96,11 @@
+     g.enable(g.DEPTH_TEST);use(lit,pass);world.draw(lit,pass);
+   }
+-  function frame(seconds,control,widthLimit=1600){
++  function frame(seconds,control,widthLimit=1600,xr=null){
+     const cssW=canvas.clientWidth,cssH=canvas.clientHeight;
+     const aspect=cssW/cssH;
+     const dpr=Math.min(window.devicePixelRatio||1,widthLimit/Math.max(cssW,cssH));
+-    const w=Math.max(16,Math.round(cssW*dpr)),h=Math.max(16,Math.round(cssH*dpr));
++    const w=xr?.width??Math.max(16,Math.round(cssW*dpr)),h=xr?.height??Math.max(16,Math.round(cssH*dpr));
+     if(!base||w!==base.w||h!==base.h){
+-      canvas.width=w;canvas.height=h;
++      if(!xr){canvas.width=w;canvas.height=h;}
+       if(base){base.free();wet.free();mirror.free()}
+       base=target(g,w,h,false,hdr);
+@@ -109,7 +109,28 @@
+     }
+     world.update(seconds,aspect,control);
++    g.disable(g.CULL_FACE);g.disable(g.BLEND);g.disable(g.SCISSOR_TEST);
++    g.depthMask(true);g.colorMask(true,true,true,true);
++    // Canvas UI uploads flip their source vertically. Never flip the rows of instance matrices.
++    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
++    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
++    g.bindVertexArray(null);
+     const {v,overWater}=world;
+     g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);
+-    set(shade);use(sun,1);world.draw(sun,1);
++    // Head motion does not change the authored sun or animation at a paused time.
++    if(!xr || xr.shadowTime!==seconds || xr.shadowDetail!==control.detail){
++      set(shade);use(sun,1);world.draw(sun,1);
++      if(xr){xr.shadowTime=seconds;xr.shadowDetail=control.detail;}
++    }
++    if(xr){
++      xr.prepare(world);
++      for(const view of xr.views){
++        xr.project(world,view);
++        drawEye(w,h,xr,view.viewport);
++      }
++    }else drawEye(w,h);
++    return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
++  }
++  function drawEye(w,h,xr,viewport){
++    const {v,overWater}=world;
+     if(overWater)drawBackground(mirror,2);
+     drawBackground(base,0);
+@@ -125,5 +146,9 @@
+       world.draw(river,0,true);
+     }
+-    set(null);g.disable(g.DEPTH_TEST);use(grade,0);
++    if(xr){
++      g.bindFramebuffer(g.FRAMEBUFFER,xr.framebuffer);
++      g.viewport(viewport.x,viewport.y,viewport.z,viewport.w);
++    }else set(null);
++    g.disable(g.DEPTH_TEST);use(grade,0);
+     const result=overWater?wet:base;
+     bind(4,result.color,grade.plate);bind(5,result.depth,grade.zmap);
+@@ -131,5 +156,4 @@
+     g.uniform4f(grade.lens,v[3],world.focus,v[11],v[15]);
+     g.drawArrays(g.TRIANGLES,0,3);
+-    return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
+   }
+   progress(1,'done');
+--- a/index.html
++++ b/index.html
+@@ -12,12 +12,12 @@
+ <canvas id="world" aria-label="武陵春三维场景，拖动环顾，滚轮推拉" tabindex="0"></canvas>
+ <audio preload="metadata" id="sound"></audio>
+-<div id="loader"><a class="loader-back" href="../">‹　版本总览</a><div>
++<div id="loader"><a class="loader-back" href="../">‹　轻量版</a><div>
+   <b>桃花源记</b>
+   <p id="progress" role="status">正在准备三维场景</p>
+   <progress max="1" aria-label="加载进度"></progress>
+-  <a hidden id="retry" href="../legacy/v1/">试试轻量漫游　→</a>
++  <a hidden id="retry" href="../index.html">试试轻量漫游　→</a>
+ </div></div>
+ <header class="hud">
+-  <div><a href="../" id="back">‹　版本总览</a></div>
++  <div><a href="../index.html" id="back">‹　轻量版</a><a href="https://github.com/JimLiu/taohuayuan" target="_blank" rel="noopener">宝玉原作 ↗</a></div>
+   <div class="edition-group"><span id="brand">武陵春　·　实时 3D</span>
+     <div class="editions" aria-label="画面风格" role="group">
+@@ -67,5 +67,5 @@
+ <script src="chapters.js?v=13"></script>
+ <script src="ink.js?v=13"></script>
+-<script src="runtime/wuling.js?v=13"></script>
++<script type="module" src="./main.js"></script>
+ </body>
+ </html>
