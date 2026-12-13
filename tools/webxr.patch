@@ -34,7 +34,7 @@
    document.body.dataset.style=style;
    $('#brand').textContent=label;
 -  const home=location.protocol==='file:'?'../index.html':'../';
-+  const home='../index.html';
++  const home='../light.html';
    $('#back').href=$('.loader-back').href=home+'?style='+style;
    if(location.protocol==='file:'){
 @@ -270,5 +282,5 @@
@@ -122,16 +122,16 @@
  <canvas id="world" aria-label="武陵春三维场景，拖动环顾，滚轮推拉" tabindex="0"></canvas>
  <audio preload="metadata" id="sound"></audio>
 -<div id="loader"><a class="loader-back" href="../">‹　版本总览</a><div>
-+<div id="loader"><a class="loader-back" href="../">‹　轻量版</a><div>
++<div id="loader"><a class="loader-back" href="../light.html">‹　轻量版</a><div>
    <b>桃花源记</b>
    <p id="progress" role="status">正在准备三维场景</p>
    <progress max="1" aria-label="加载进度"></progress>
 -  <a hidden id="retry" href="../legacy/v1/">试试轻量漫游　→</a>
-+  <a hidden id="retry" href="../index.html">试试轻量漫游　→</a>
++  <a hidden id="retry" href="../light.html">试试轻量漫游　→</a>
  </div></div>
  <header class="hud">
 -  <div><a href="../" id="back">‹　版本总览</a></div>
-+  <div><a href="../index.html" id="back">‹　轻量版</a><a href="https://github.com/JimLiu/taohuayuan" target="_blank" rel="noopener">宝玉原作 ↗</a></div>
++  <div><a href="../light.html" id="back">‹　轻量版</a><a href="https://github.com/JimLiu/taohuayuan" target="_blank" rel="noopener">宝玉原作 ↗</a></div>
    <div class="edition-group"><span id="brand">武陵春　·　实时 3D</span>
      <div class="editions" aria-label="画面风格" role="group">
 @@ -67,5 +67,5 @@

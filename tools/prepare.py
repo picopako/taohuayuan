@@ -1,4 +1,4 @@
-"""Build a local-only WebXR edition from the matching upstream files."""
+"""Rebuild the WebXR edition from the matching upstream files."""
 import base64
 import concurrent.futures
 import hashlib
@@ -62,7 +62,7 @@ def prepare():
         text = re.sub(r"import (\w+) from './([\w.-]+)\?raw';", raw, text)
         (OUT / path.name).write_text(text)
     subprocess.run(['patch', '-s', '-p1', '-i', str(ROOT / 'tools/webxr.patch')], check=True, cwd=OUT)
-    print('已生成本地体验。运行 node tools/serve.mjs 后打开 http://localhost:8979/wuling/')
+    print('已生成全空间版。运行 node tools/serve.mjs 后打开 http://localhost:8979/wuling/')
 
 
 if __name__ == '__main__':

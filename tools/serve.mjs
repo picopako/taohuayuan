@@ -11,7 +11,7 @@ http.createServer((req,res)=>{
     const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname)
     if(pathname==='/'){res.writeHead(302,{Location:'/wuling/'});res.end();return}
     const url=pathname.endsWith('/') ? pathname+'index.html' : pathname
-    if(!/^\/(wuling\/|vendor\/|(?:index\.html|style\.css|[\w-]+\.mjs)$)/.test(url)||url.includes('..')) throw Error()
+    if(!/^\/(wuling\/|vendor\/|(?:(?:index|light)\.html|style\.css|[\w-]+\.mjs)$)/.test(url)||url.includes('..')) throw Error()
     const file=realpathSync(resolve(root,'.'+url))
     if(!file.startsWith(root+sep)) throw Error()
     const {size}=statSync(file)
