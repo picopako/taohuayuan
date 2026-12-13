@@ -1,19 +1,19 @@
 import * as T from './vendor/three.module.js';
-import {buildLandscape,STAGES} from './land.mjs';
+import {buildLandscape,STAGES} from './land.mjs?v=spring-2';
 import {createPalmMenu} from './palm-menu.mjs';
 const zh={
  title:'桃花源记',subtitle:'溪沿 · 山隙 · 田园',chapters:['第一景 · 武陵桃溪','第二景 · 山口微明','第三景 · 阡陌桑田'],
  quotes:['忽逢桃花林，夹岸数百步，中无杂树，芳草鲜美，落英缤纷。','林尽水源，便得一山，山有小口，仿佛若有光。','土地平旷，屋舍俨然，有良田、美池、桑竹之属。'],
  prev:'上一景',next:'下一景',exit:'退出全空间',enter:'进入全空间',lang:'English',from:'陶渊明原文 · 独立创作',credit:'感谢宝玉的网页启发',
  support:'可进入全空间。翻掌保持 1 秒；菜单出现后，用系统指向或头部对准按钮停留 1 秒。',noXR:'当前浏览器不支持全空间。可在平面模式用上一景／下一景，拖动环顾。',
- loading:'正在向头显请求全空间…',denied:'没有进入全空间；仍可在平面模式浏览。',noGL:'WebGL 2 未能启动。',waiting:'翻掌开启 · 系统／头部指向停留 1 秒',
+ loading:'正在向头显请求全空间…',denied:'没有进入全空间；仍可在平面模式浏览。',noGL:'WebGL 2 未能启动。',waiting:'视线或头部对准按钮，停留 1 秒',
 };
 const en={
  title:'The Peach Blossom Spring',subtitle:'Peach brook · Mountain gap · Quiet fields',chapters:['I · The peach brook','II · A light in the mountain','III · Fields beyond the gorge'],
  quotes:['Suddenly he came upon a peach grove along both banks. The grass was fresh and petals fell in profusion.','The grove ended at a mountain. A narrow opening seemed to hold a light.','Open land stretched before him: orderly houses, fertile fields, clear ponds, mulberries and bamboo.'],
  prev:'Previous scene',next:'Next scene',exit:'Exit Full Space',enter:'Enter Full Space',lang:'中文',from:'Tao Yuanming · Independent adaptation',credit:'Thanks to Jim Liu for the web inspiration',
  support:'Full Space ready. Hold a palm up for 1 s; then aim with the runtime or your head and dwell 1 s to select.',noXR:'Full Space unavailable here. Switch scenes in the browser and drag to look around.',
- loading:'Requesting Full Space…',denied:'Full Space did not start. You can still explore in the browser.',noGL:'WebGL 2 could not start.',waiting:'Palm up to open · Runtime/head aim + 1 s dwell',
+ loading:'Requesting Full Space…',denied:'Full Space did not start. You can still explore in the browser.',noGL:'WebGL 2 could not start.',waiting:'Aim at a tab and hold for one second',
 };
 const $=id=>document.getElementById(id);
 let copy=navigator.language.startsWith('zh')?zh:en,i=0,support=false,statusKey='noXR';
@@ -34,8 +34,8 @@ function boot(){
  document.body.prepend(renderer.domElement);
  const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera(63,1,.035,210);
  rig.add(camera);scene.add(rig);
- scene.background=new T.Color(0xc9d0b7);
- scene.fog=new T.FogExp2(0xc9d0b7,.012);
+ scene.background=new T.Color(0xd1cbb3);
+ scene.fog=new T.FogExp2(0xd1cbb3,.012);
  scene.add(new T.HemisphereLight(0xfff1d8,0x61737a,2.05));
  const sun=new T.DirectionalLight(0xffe7ae,1.67);sun.position.set(-10,19,7);scene.add(sun);
  const cloudSky=new T.Mesh(new T.SphereGeometry(160,24,12),new T.ShaderMaterial({
@@ -43,9 +43,9 @@ function boot(){
   vertexShader:`varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`varying vec3 p;void main(){
    vec3 v=normalize(p);float h=smoothstep(-.04,.75,v.y);
-   vec3 c=mix(vec3(.73,.75,.54),vec3(.32,.52,.61),h);
+   vec3 c=mix(vec3(.69,.67,.51),vec3(.40,.52,.52),h);
    float streak=smoothstep(.6,.95,sin(v.x*14.+v.y*23.+sin(v.z*8.))*.5+.5);
-   c+=streak*.075*smoothstep(.07,.32,v.y)*(1.-smoothstep(.37,.74,v.y));
+   c+=streak*.041*smoothstep(.07,.32,v.y)*(1.-smoothstep(.37,.74,v.y));
    float glow=pow(max(0.,dot(v,normalize(vec3(-.55,.48,-.67)))),61.);
    gl_FragColor=vec4(c+vec3(.27,.21,.11)*glow,1.);
    #include <colorspace_fragment>
@@ -56,8 +56,39 @@ function boot(){
  const screen=document.createElement('canvas');
  screen.width=1080;screen.height=475;
  const ctx=screen.getContext('2d'),tex=new T.CanvasTexture(screen);tex.colorSpace=T.SRGBColorSpace;
- const panel=new T.Mesh(new T.PlaneGeometry(1.13,.50),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));
+ const panel=new T.Mesh(new T.PlaneGeometry(1.13,.50),new T.MeshBasicMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
  panel.visible=false;panel.renderOrder=15;scene.add(panel);
+ const RETICLE_DEPTH=1.57;
+ const reticleMaterial=new T.ShaderMaterial({
+  uniforms:{time:{value:0},focusGlow:{value:0}},transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+  vertexShader:`varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform float time;uniform float focusGlow;varying vec2 p;
+   void main(){
+    float r=length(p);float bloom=.56+.05*sin(time*2.5);
+    float angle=atan(p.y,p.x);
+    float flower=bloom+.080*cos(5.*(angle-1.5708))*(.65+.35*focusGlow);
+    float petals=1.-smoothstep(.030,.083,abs(r-flower));
+    float keyline=1.-smoothstep(.090,.149,abs(r-flower));
+    float dotInk=1.-smoothstep(.097,.155,r);
+    float halo=1.-smoothstep(.145,.22,r);
+    vec3 dark=vec3(.100,.077,.043),paper=vec3(.94,.81,.57),peach=vec3(.99,.45,.32);
+    vec3 tint=mix(paper,peach,focusGlow*.63);
+    vec3 color=mix(dark,tint,max(petals,dotInk));
+    float opacity=max(max(keyline*.85,petals),max(halo*.90,dotInk));
+    gl_FragColor=vec4(color,opacity);
+    #include <colorspace_fragment>
+   }`
+ });
+ const reticle=new T.Mesh(new T.PlaneGeometry(.091,.091),reticleMaterial);
+ reticle.visible=false;reticle.renderOrder=19;scene.add(reticle);
+ const reticleEyeDraws={left:0,right:0};
+ reticle.onBeforeRender=(_renderer,_scene,eye)=>{
+  if(!verify||!session||!eye.viewport)return;
+  if(eye.viewport.x===0)reticleEyeDraws.left++;
+  else reticleEyeDraws.right++;
+ };
+ const buttons=[39,380,721].map((x,index)=>({x,y:307,w:319,h:115,index}));
+
  const counterCanvas=document.createElement('canvas');
  counterCanvas.width=counterCanvas.height=128;
  const counterCtx=counterCanvas.getContext('2d'),counterTex=new T.CanvasTexture(counterCanvas);
@@ -66,8 +97,10 @@ function boot(){
  counter.scale.setScalar(.125);counter.visible=false;counter.renderOrder=17;scene.add(counter);
  const veil=new T.Mesh(new T.PlaneGeometry(3,3),new T.MeshBasicMaterial({color:0x4b584e,transparent:true,depthTest:false,depthWrite:false,opacity:0}));
  veil.visible=false;veil.renderOrder=25;scene.add(veil);
- const poseMeter={eyes:0,requested90:false,refreshRate:null,scene:0,panel:false,opening:0,dwell:0,triangles:0,calls:0};
- if(new URLSearchParams(location.search).get('verify')==='1')window.peachXR=()=>({...poseMeter,chapter:i});
+ const verify=new URLSearchParams(location.search).get('verify')==='1';
+ const poseMeter={eyes:0,requested90:false,refreshRate:null,scene:0,panel:false,opening:0,dwell:0,triangles:0,calls:0,aimSource:null,activeButton:-1,headButton:-1};
+ const verifyCenter=new T.Vector3(),verifyPose=new T.Vector3(),verifyDelta=new T.Vector3(),verifyInverse=new T.Matrix4();
+ if(verify)window.peachXR=()=>({...poseMeter,chapter:i,reticle:reticle.visible,transition:Boolean(transition),reticleReference:verifyCenter.toArray(),reticleOffset:verifyDelta.toArray(),reticleEyeDraws:{...reticleEyeDraws},reticleConfirmHue:reticleMaterial.uniforms.focusGlow.value});
  const palms=createPalmMenu(), ray=new T.Raycaster(), mat=new T.Matrix4();
  const pos=new T.Vector3(),forward=new T.Vector3(),center=new T.Vector3(),right=new T.Vector3(),target=new T.Vector3();
  let baseYaw=0,drag=null,yaw=0,pitch=0,hover=-1,hoverAt=0,latched=false,outside=null,painted='',counterStep=-1,transition=null,ending=false,stageAnchored=false,last=0,noHandsAt=null,tracked=false;
@@ -102,7 +135,22 @@ function boot(){
   if(!session){i=n;placeDesktop();text();return;}
   transition={start:now,next:n,changed:false};closePanel();counter.visible=false;
  }
- function closePanel(){panel.visible=false;outside=null;hover=-1;hoverAt=0;latched=false;}
+ function closePanel(){
+  panel.visible=false;reticle.visible=false;outside=null;hover=-1;hoverAt=0;latched=false;
+  poseMeter.dwell=0;poseMeter.aimSource=null;poseMeter.activeButton=-1;poseMeter.headButton=-1;
+ }
+ function drawReticle(viewer,now,active,hitDepth=null){
+  // Actual XRViewerPose center, independent of stage aiming and target-ray aim.
+  worldRay(viewer);reticle.position.copy(pos).addScaledVector(forward,hitDepth===null?RETICLE_DEPTH:Math.max(.55,hitDepth-.012));
+  reticle.lookAt(pos);reticle.visible=true;
+  reticleMaterial.uniforms.time.value=now*.001;
+  reticleMaterial.uniforms.focusGlow.value=active?1:0;
+  if(verify){
+   verifyInverse.copy(rig.matrixWorld).invert();
+   verifyCenter.copy(reticle.position).applyMatrix4(verifyInverse);
+   verifyDelta.copy(verifyCenter).sub(verifyPose.set(viewer.position.x,viewer.position.y,viewer.position.z));
+  }
+ }
  function openPanel(viewer) {
   if(panel.visible||transition||ending)return;
   worldRay(viewer);
@@ -120,33 +168,67 @@ function boot(){
  }
  function actionFor(transform){
   worldRay(transform);ray.set(pos,forward);
-  const uv=ray.intersectObject(panel)[0]?.uv;
-  if(!uv)return {inside:false,action:-1};
-  const x=uv.x*1080,y=(1-uv.y)*475, col=Math.floor((x-39)/341),within=(x-39)%341;
-  const button=y>=307&&y<=422&&x>=39&&col<3&&within>=0&&within<=319;
-  return {inside:true,action:button&&(col===2||col===0&&i>0||col===1&&i<2)?col:-1};
+  const hitOnPanel=ray.intersectObject(panel)[0],uv=hitOnPanel?.uv;
+  if(!uv)return {inside:false,action:-1,depth:null};
+  const x=uv.x*1080,y=(1-uv.y)*475;
+  if(x<8||x>1072||y<12||y>463)return {inside:false,action:-1,depth:null};
+  const hit=buttons.find(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h);
+  const col=hit?.index??-1;
+  return {inside:true,depth:hitOnPanel.distance,action:col===2||col===0&&i>0||col===1&&i<2?col:-1};
  }
- function renderPanel(active=-1,percent=0){
-  const key=[i,copy.title,active,Math.round(percent*30)].join('|');if(key===painted)return;painted=key;
+ function renderPanel(active=-1,percent=0,source='head'){
+  const key=[i,copy.title,active,Math.round(percent*28),source].join('|');if(key===painted)return;painted=key;
   ctx.clearRect(0,0,1080,475);
-  ctx.fillStyle='#f9eacc';ctx.strokeStyle='#775543';ctx.lineWidth=5;ctx.beginPath();ctx.roundRect(4,4,1072,467,38);ctx.fill();ctx.stroke();
+  // A portable lacquered bamboo folio; pale silk and strokes borrow colors
+  // from the river, canopy and blossoms rather than covering the whole view.
+  ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(8,12,1064,451,26);ctx.fillStyle='#33483d';ctx.fill();
+  ctx.strokeStyle='#a78b62';ctx.stroke();
+  const silk=ctx.createLinearGradient(42,10,1010,422);
+  silk.addColorStop(0,'#dec799');silk.addColorStop(.38,'#faeed7');silk.addColorStop(1,'#e9d8ab');
+  ctx.beginPath();ctx.roundRect(31,34,1018,406,17);ctx.fillStyle=silk;ctx.fill();
+  for(const x of [19,1052]){
+   ctx.fillStyle='#614638';ctx.fillRect(x,27,11,420);
+   ctx.fillStyle='#bc9366';ctx.fillRect(x+2,37,2,400);
+  }
+  // Distant ink ridges and handmade fine fibers; details do not undercut text contrast.
+  ctx.save();ctx.beginPath();ctx.roundRect(31,34,1018,406,17);ctx.clip();
+  ctx.globalAlpha=.21;ctx.fillStyle='#708977';ctx.beginPath();
+  ctx.moveTo(34,284);ctx.quadraticCurveTo(140,256,224,271);ctx.quadraticCurveTo(378,231,515,275);
+  ctx.quadraticCurveTo(719,239,831,264);ctx.quadraticCurveTo(931,207,1048,265);
+  ctx.lineTo(1048,440);ctx.lineTo(34,440);ctx.fill();
+  for(let j=0;j<32;j++){
+   ctx.globalAlpha=.035+(j%4)*.009;ctx.strokeStyle=j%3?'#765f42':'#fff3d0';ctx.lineWidth=1;
+   ctx.beginPath();ctx.moveTo(35,44+j*12);ctx.bezierCurveTo(422,39+j*12,712,52+j*12,1042,43+j*12);ctx.stroke();
+  }
+  ctx.restore();
   ctx.textAlign='left';ctx.textBaseline='middle';
-  ctx.fillStyle='#a04c47';ctx.font='31px Georgia,serif';ctx.fillText(copy.title,55,57,964);
-  ctx.fillStyle='#344b39';ctx.font='bold 59px Georgia,serif';ctx.fillText(copy.chapters[i],55,125,976);
-  ctx.font='33px Georgia,serif';ctx.fillText(copy.quotes[i],55,201,973);
-  ctx.fillStyle='#725f4d';ctx.font='26px system-ui';ctx.fillText(copy.waiting,55,259,965);
+  ctx.fillStyle='#a0524b';ctx.font='600 29px Georgia,serif';ctx.fillText(copy.title,63,76,836);
+  ctx.fillStyle='#30483c';ctx.font='bold 56px Georgia,serif';ctx.fillText(copy.chapters[i],63,137,965);
+  ctx.fillStyle='#463f30';ctx.font='35px Georgia,serif';ctx.fillText(copy.quotes[i],64,200,945);
+  ctx.fillStyle='#6a523d';ctx.font='26px system-ui';ctx.fillText(copy.waiting,65,251,925);
+  ctx.fillStyle='#995048';ctx.beginPath();ctx.roundRect(923,55,49,49,10);ctx.fill();
+  ctx.fillStyle='#f9e8c2';ctx.textAlign='center';ctx.font='bold 23px Georgia,serif';
+  ctx.fillText('桃',947,81);
+  ctx.textAlign='left';
   for(const [j,label] of [copy.prev,copy.next,copy.exit].entries()){
-   const enabled=j===2||j===0&&i>0||j===1&&i<2;
-   const x=39+341*j;
-   ctx.fillStyle=enabled?(active===j?'#ddba82':'#ead5aa'):'#ece0ca';ctx.strokeStyle='#93634c';ctx.lineWidth=enabled?3:1;
-   ctx.beginPath();ctx.roundRect(x,307,319,115,19);ctx.fill();ctx.stroke();
-   ctx.fillStyle=enabled?'#392f25':'#948a76';ctx.textAlign='center';ctx.font='bold 34px system-ui';ctx.fillText(label,x+159.5,366,285);ctx.textAlign='left';
-   if(active===j&&percent>0){
-    ctx.strokeStyle='#a04747';ctx.lineWidth=8;ctx.beginPath();ctx.arc(x+290,329,13,-Math.PI*.5,-Math.PI*.5+percent*2*Math.PI);ctx.stroke();
+   const enabled=j===2||j===0&&i>0||j===1&&i<2, selected=active===j;
+   const {x,y,w,h}=buttons[j];
+   ctx.fillStyle=!enabled?'#e4d8be':selected?'#425e4d':j===2?'#843f39':'#f4e4bd';
+   ctx.strokeStyle=selected?'#f7e2a7':j===2?'#a86655':'#997a57';ctx.lineWidth=selected?5:2;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,14);ctx.fill();ctx.stroke();
+   ctx.fillStyle=!enabled?'#746858':selected||j===2?'#fff4d6':'#384b3e';
+   ctx.textAlign='center';ctx.font='600 36px system-ui';ctx.fillText(label,x+w/2,y+h/2-6,w-42);
+   if(selected){
+    // Progress remains on the button actually targeted by the active ray,
+    // even when the head-center blossom is pointing somewhere else.
+    ctx.fillStyle='#203d30';
+    ctx.beginPath();ctx.roundRect(x+27,y+h-23,w-54,6,3);ctx.fill();
+    if(percent>0){ctx.fillStyle='#ffd9a2';ctx.fillRect(x+27,y+h-23,(w-54)*percent,6);}
    }
   }
   tex.needsUpdate=true;
  }
+
  function renderCounter(progress,anchor,viewer) {
   counter.visible=progress>0;
   if(!counter.visible)return;
@@ -174,25 +256,29 @@ function boot(){
   tracked=p.tracked;
   if(tracked)noHandsAt=null;else noHandsAt??=now;
   if(!panel.visible){
+   reticle.visible=false;
    renderCounter(p.progress,p.anchor,viewer);poseMeter.opening=p.progress;
-   if(p.open){counter.visible=false;openPanel(viewer);}
+   if(p.open){counter.visible=false;openPanel(viewer);renderPanel();drawReticle(viewer,now,false);}
   }else{
    counter.visible=false;poseMeter.opening=0;
    // A valid continuous runtime aim takes precedence, including misses. WebXR
    // 'gaze' can be head-based; never label it raw eye tracking. Transient
    // runtime targets are accepted through select, not as a continuous ray.
-   let aim=viewer;
+   let aim=viewer,sourceMode='head';
    for(const source of session.inputSources)if(source.targetRayMode==='gaze'){
-    try{const pose=frame.getPose(source.targetRaySpace,ref);if(pose){aim=pose.transform;break;}}
+    try{const pose=frame.getPose(source.targetRaySpace,ref);if(pose){aim=pose.transform;sourceMode='runtime-gaze';break;}}
     catch{/* Unsupported runtime ray; retain the labeled head fallback. */}
    }
-   const {inside,action}=actionFor(aim);
+   const activeHit=actionFor(aim),{inside,action}=activeHit;
+   const headHit=sourceMode==='head'?activeHit:actionFor(viewer),headAction=headHit.action;
+   poseMeter.aimSource=sourceMode;poseMeter.activeButton=action;poseMeter.headButton=headAction;
+   drawReticle(viewer,now,action>=0&&action===headAction,headHit.depth);
    if(!inside){outside??=now;if(now-outside>=1000){closePanel();return;}}
    else outside=null;
    if(action!==hover){hover=action;hoverAt=now;latched=false;}
    const percent=action<0?0:Math.min(1,Math.max(0,(now-hoverAt)/1000));
    poseMeter.dwell=percent;
-   renderPanel(action,percent);
+   renderPanel(action,percent,sourceMode);
    if(percent>=1&&!latched){latched=true;confirm(action,now);}
   }
  }
@@ -238,8 +324,14 @@ function boot(){
      const viewer=ev.frame.getViewerPose(ref)?.transform;
      const transform=ev.frame.getPose(ev.inputSource.targetRaySpace,ref)?.transform;
      const controller=!ev.inputSource.hand&&ev.inputSource.targetRayMode==='tracked-pointer';
-     if(controller&&(tracked||noHandsAt===null||performance.now()-noHandsAt<900))return;
-     if(!panel.visible && viewer && controller){openPanel(viewer);return;}
+     if(controller){
+      const wristVisible=Array.from(captured.inputSources).some(source=>{
+       try{const wrist=source.hand?.get('wrist');return !!wrist&&!!ev.frame.getJointPose?.(wrist,ref);}
+       catch{return false;}
+      });
+      if(tracked||wristVisible||noHandsAt===null||performance.now()-noHandsAt<900)return;
+     }
+     if(!panel.visible && viewer && controller){openPanel(viewer);renderPanel();return;}
      if(transform&&panel.visible)confirm(actionFor(transform).action,performance.now());
     }catch{/* canceled XR event */}
    });
@@ -257,11 +349,13 @@ function boot(){
   if(document.hidden)return;
   if(session&&frame){
    const ref=renderer.xr.getReferenceSpace(),viewerPose=ref&&frame.getViewerPose(ref);
-   if(!viewerPose||session.visibilityState!=='visible'){scrub();return;}
+   if(!viewerPose||session.visibilityState!=='visible'){scrub();poseMeter.panel=false;return;}
    const viewer=viewerPose.transform;
    poseMeter.eyes=viewerPose.views.length;
    if(!stageAnchored){placeXR(viewer);stageAnchored=true;}
    if(transition){
+    // Keep observing palm release during the fade, without opening any panel.
+    palms.sample(now,frame,ref,session.inputSources,viewer);
     const elapsed=now-transition.start;
     if(elapsed>=220&&!transition.changed){
      i=transition.next;placeXR(viewer);transition.changed=true;text();

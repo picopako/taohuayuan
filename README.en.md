@@ -7,8 +7,8 @@ Thanks to Jim Liu (宝玉) for the web inspiration from [his work of the same na
 ### Controls
 
 - Desktop: use the next/previous buttons, drag to look around, and double-click to recenter. The UI is bilingual.
-- Headset: open over HTTPS, select **Enter Full Space**, and hold a palm up for **1 second**. The palm ring shows progress while the menu remains hidden. Once it opens, dwell on any button for **1 second** with the runtime's continuous aim, or aim with the head if the runtime does not expose a continuous aim ray. That does not imply access to raw eye tracking. The menu hides when aim is outside it for **1 second**.
+- Headset: open over HTTPS, select **Enter Full Space**, and hold a palm up for **1 second**. The palm ring shows progress while the menu remains hidden. Once it opens, dwell on any button for **1 second** with the runtime's continuous aim, or aim with the head if the runtime does not expose a continuous aim ray. A breathing peach-blossom reticle sits at the center of your view while the menu is open. It never snaps to a button. If the browser’s aim and the reticle differ, the glowing tile and its countdown show the actual target. Neither input implies access to raw eye tracking. The menu hides when aim is outside it for **1 second**.
 - **Exit Full Space** works in the menu. If hands are not tracked, the controller trigger can open the menu as fallback; the headset's system exit is always available. Scene changes use a brief fade, with no forced continuous locomotion or head rotation.
-- Requests 90 Hz only when advertised by the runtime. Desktop and mocked WebXR checks are not physical PICO validation.
+- Requests 90 Hz only when advertised by the runtime. Chromium’s two-eye WebXR mock checks that the reticle renders to both viewports only when the menu is visible and remains centered when the runtime targets a different tile. PICO hardware, eye and hand availability, comfort and 90 FPS are unverified.
 
 Serve this directory as static files, including under /taohuayuan/. Desktop testing works at localhost; a headset needs a trusted HTTPS connection. No build step or CDN dependency.
