@@ -1,4 +1,5 @@
-import {Scene} from './scene.js';
+import {terrainLOD} from '../fast.mjs?v=4';
+import {Scene} from './scene.js?v=4';
 
 function upload(gl,target,bytes,usage=gl.STATIC_DRAW){
   const x=gl.createBuffer();gl.bindBuffer(target,x);gl.bufferData(target,bytes,usage);return x;
@@ -13,6 +14,7 @@ function initGeometry(gl,items){
   };
 
   for(const o of items){
+    if(navigator.xr)terrainLOD(o);
     const {vertices,indices,n,morph}=o;
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -52,11 +54,11 @@ export class World extends Scene {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   }
 
-  uploadShape(o){
+  uploadShape(o,positions=o.arrays[0],normals=o.arrays[1]){
     const {gl}=this;
     for(let q=0;q<2;q++){
       gl.bindBuffer(gl.ARRAY_BUFFER,o.buffers[q]);
-      gl.bufferSubData(gl.ARRAY_BUFFER,0,o.arrays[q]);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,q===0?positions:normals);
     }
   }
   draw(program,pass,water=false){

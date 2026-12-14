@@ -21,7 +21,33 @@ const r={xr:{setReferenceSpaceType(){},setFramebufferScaleFactor(){},async setSe
 const scene=new T.Scene(),base=new T.PerspectiveCamera()
 const v=installXR(T,r,scene,base,{anchor:()=>{},title:'戏台',hint:'手势',icon:'M-30 30 L0 -20 L30 30 Z',colors:['#221607','#f9dd98','#fff8e8'],actions:[['第一景',()=>hits++],['第二景',()=>{}],['第三景',()=>{}]]})
 const start=async()=>{await new Promise(resolve=>setTimeout(resolve,0));await document.querySelector('.pico-enter').onclick({stopPropagation(){}})}
-await start()
+// A hover can request VR when the browser supplies activation. A security
+// rejection must leave a usable button for an explicit click.
+await new Promise(resolve=>setTimeout(resolve,0))
+let pendingFrame,attempts=0
+globalThis.requestAnimationFrame=fn=>{pendingFrame=fn;return 1}
+globalThis.cancelAnimationFrame=()=>{pendingFrame=null}
+buttonElement.isConnected=true
+const request=navigator.xr.requestSession
+navigator.xr.requestSession=async()=>{attempts++;throw new DOMException('activation required','SecurityError')}
+const hoverTime=performance.now()
+buttonElement.onpointerenter({pointerType:'mouse'})
+pendingFrame(hoverTime+990)
+assert(attempts===0,'entry 0.99s')
+buttonElement.onpointerleave()
+assert(!pendingFrame,'entry leave cancels')
+buttonElement.onpointerenter({pointerType:'mouse'})
+const warn=console.warn
+console.warn=()=>{}
+pendingFrame(performance.now()+1001)
+await new Promise(resolve=>setTimeout(resolve,0))
+console.warn=warn
+assert(attempts===1&&!v.active&&buttonElement.textContent.includes('点按'),'browser requires activation')
+navigator.xr.requestSession=request
+buttonElement.onpointerenter({pointerType:'mouse'})
+pendingFrame(performance.now()+1001)
+await new Promise(resolve=>setTimeout(resolve,0))
+assert(v.active,'entry by dwell when permitted')
 const origin=new T.Vector3(),front=new T.Vector3(0,0,-1)
 const ray=(x=0,y=0,z=-1)=>({position:origin,orientation:new T.Quaternion().setFromUnitVectors(front,new T.Vector3(x,y,z).normalize())})
 const seal=ray(.87,-.56,-1.26),button=ray(-.341,.127,-1.25),exit=ray(.341,-.112,-1.25),center=ray(),away=ray(2)
@@ -51,10 +77,13 @@ session.inputSources=[left];hold(850);assert(!v.menu&&scene.children[0].children
 session.inputSources=[right];hold(990);assert(!v.menu,'switch hands resets timer')
 tick(10);assert(v.menu,'right palm opens')
 head=away;hold(1000);head=center;hold(1300);assert(!v.menu,'palm latched')
-session.inputSources=[];tick(10);head=seal;hold(1000);assert(v.menu&&v.source==='head','head dwell')
+const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/30)
+session.inputSources=[];tick(10)
+head={...seal,orientation:seal.orientation.clone().multiply(tilt)}
+hold(1000);assert(v.menu&&v.source==='head','lower head aim opens panel')
 head=center;session.inputSources=[gaze];target=away;hold(1000)
 session.inputSources=[left];hold(1000);assert(v.menu,'left palm opens')
-session.inputSources=[gaze];target=exit;hold(1000);assert(!v.active&&scene.children.length===0,'exit and detach')
+session.inputSources=[gaze];target={position:origin,orientation:tilt.clone().invert().multiply(exit.orientation)};hold(1000);assert(!v.active&&scene.children.length===0,'exit and detach')
 await start()
 const pad={targetRayMode:'tracked-pointer',handedness:'left',gamepad:{buttons:Array.from({length:6},()=>({pressed:false})),axes:[0,0,0,0]}}
 session.inputSources=[pad];target=center;tick(10)

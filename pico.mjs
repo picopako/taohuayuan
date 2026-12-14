@@ -68,8 +68,31 @@ export function installXR(T, renderer, scene, base, opts) {
   entry.title = tr('掌心向上或看向右下角徽记一秒打开控制面|Palm up or look at the lower-right emblem for 1 s')
   entry.setAttribute('aria-label',title+' · '+entry.title)
   entry.onpointerdown = e => e.stopPropagation()
-  entry.onclick = async e => {
-    e.stopPropagation()
+  // Flat-page hover is supplied by the browser. WebXR can still require
+  // an explicit activation before granting an immersive session.
+  let dwellId=0
+  function cancelDwell(){
+    if(dwellId)cancelAnimationFrame(dwellId)
+    dwellId=0
+    entry.style.backgroundImage=''
+  }
+  entry.onpointerenter=e=>{
+    if(e.pointerType==='touch'||pending||session||state.disposed)return
+    cancelDwell()
+    const start=performance.now()
+    function advance(now){
+      if(document.hidden||!entry.isConnected||state.disposed||session||pending)return cancelDwell()
+      const amount=Math.min(1,(now-start)/1000)
+      entry.style.backgroundImage=`linear-gradient(to right,${ink}55 ${amount*100}%, transparent ${amount*100}%)`
+      if(amount<1)dwellId=requestAnimationFrame(advance)
+      else enter(true)
+    }
+    dwellId=requestAnimationFrame(advance)
+  }
+  entry.onpointerleave=entry.onpointercancel=entry.onblur=cancelDwell
+  entry.onclick=e=>{e.stopPropagation();return enter(false)}
+  async function enter(dwell){
+    cancelDwell()
     if (pending || session) return
     pending = true
     entry.textContent = tr('连接中…|Connecting…')
@@ -84,7 +107,7 @@ export function installXR(T, renderer, scene, base, opts) {
       session.addEventListener('selectstart', select)
       renderer.xr.enabled = true
       renderer.xr.setReferenceSpaceType('local')
-      renderer.xr.setFramebufferScaleFactor(opts.resolution ?? .72)
+      renderer.xr.setFramebufferScaleFactor(typeof opts.resolution==='function'?opts.resolution():opts.resolution??.72)
       await renderer.xr.setSession(session)
       if (session !== requested) return
       reference = renderer.xr.getReferenceSpace()
@@ -100,7 +123,8 @@ export function installXR(T, renderer, scene, base, opts) {
       console.warn('PICO XR', error)
       if (requested) await requested.end().catch(()=>{})
       entry.style.display = 'block'
-      entry.textContent = tr('重试全空间|Retry VR')
+      entry.textContent = dwell&&error.name==='SecurityError'
+        ?tr('请点按进入全空间|Tap to enter VR'):tr('重试全空间|Retry VR')
     } finally { pending = false }
   }
   if (window.isSecureContext && navigator.xr) {
@@ -276,6 +300,8 @@ export function installXR(T, renderer, scene, base, opts) {
   }
 
   // Transform both origins and directions into the very same plane used to draw.
+  const lower=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/30)
+  const headAim={position:viewer,orientation:new T.Quaternion()}
   const inverse = new T.Quaternion(), local = vector(), ray = vector()
   function hit(target,pose) {
     inverse.copy(target.quaternion).invert()
@@ -366,7 +392,8 @@ export function installXR(T, renderer, scene, base, opts) {
     if(!down&&!grip&&!sx&&!sy)blocked=false
     const menuPress=(menu&&!menuKey)||(!state.menu&&trigger&&edge)
     menuKey=menu
-    const pose=pointer?.ray||transient||gaze||view
+    headAim.orientation.copy(view.orientation).multiply(lower)
+    const pose=pointer?.ray||transient||gaze||headAim
     state.source=pointer?'controller':transient?'select':gaze?'gaze':'head'
     const h=hit(target,pose)
     const inside=h!==-2
@@ -375,7 +402,7 @@ export function installXR(T, renderer, scene, base, opts) {
     const tick=focus(!pointer&&h>=0?state.source+h:null,now,confirm)
     if(menuPress){if(state.menu)close();else open(view)}
     else if(!state.menu){
-      if(hands.open)open(view)
+      if(hands.open)open(gaze?view:headAim)
       else if(tick.fire)open(pose)
     }else if(away(inside?null:'away',now).fire)close()
     else if(h>=0&&(pointer?confirm:tick.fire)){
@@ -392,7 +419,7 @@ export function installXR(T, renderer, scene, base, opts) {
     center.m.visible=state.menu
     if(state.menu) {
       paint(current)
-      place(center.m,view,0,0,-1.16)
+      place(center.m,state.source==='head'?headAim:view,0,0,-1.16)
       center.m.rotateZ(.14*Math.sin(now*.004))
       center.m.scale.setScalar(1+.10*Math.sin(now*.005)+(now-activatedAt<230?.20:0))
     }

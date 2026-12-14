@@ -1,5 +1,5 @@
 import {Matrix4,Vector3,Frustum} from '../vendor/three.module.js';
-import {readTracks} from './tracks.js';
+import {readTracks} from './tracks.js?v=4';
 import {readWorld} from './load.js';
 import {openBrush,openRain,restorePalette} from './brush.js';
 const UP=new Vector3(0,0,1);
@@ -40,9 +40,9 @@ function readMeshes(data,owners){
   return items;
 }
 
-function vegetation(w,m,t){
+function vegetation(w,m,t,fast){
   const {rest:r,breeze:q,breezeInt:b,petal:f,fields}=w;
-  for(let i=0;i<q.length;i+=4){
+  if(!fast)for(let i=0;i<q.length;i+=4){
     const k=b[i]*12,p=q[i+2],v=q[i+3],a=q[i+1];
     const g=a*(.68*sin(p+t*1.72)+.32*cos(v+t*3.22)+.19*sin(t*5+.8*p));
     const e=-.38*g+.1862*a*sin(2.47*t+.37*v-p);
@@ -104,13 +104,18 @@ export class Scene {
     const t=f===5952||cuts.has(f+1)?0:frame-f;
     const v=cam.slice(a,a+32);
     if(t)for(let j=0;j<32;j++)v[j]+=(cam[a+32+j]-v[j])*t;
-    this.tick=f+t;
+    // Keep camera interpolation at the headset rate. Sample the authored
+    // deformation tracks at their native cadence.
+    this.tick=control.fast?f:f+t;
     this.detail=control.detail??.85;
     this.time=frame/24;
     this.v=v;
-    this.tracks.animate(this.tick,this.m);
-    if(this.conduct)this.conduct(v,this.time);
-    else vegetation(this.raw,this.m,this.time);
+    if(!control.fast||this.sampleTick!==f){
+      this.tracks.animate(this.tick,this.m);
+      if(this.conduct)this.conduct(v,this.time);
+      else vegetation(this.raw,this.m,this.time,control.fast);
+      this.sampleTick=control.fast?f:null;
+    }
     if(this.weatherAt)this.weatherAt(v,this.tick/24,this.weather);
     for(let i=0;i<Math.min(4,this.footprints.length);i++){
       const pos=this.footprints[i]*12+9;
@@ -214,6 +219,18 @@ export class Scene {
         }
         const d=Math.sqrt((X-eye.x)**2+(Y-eye.y)**2+(Z-eye.z)**2);
         const px=screen*radius/Math.max(.014,d);
+        if(this.stream){
+          if(kind===2&&Math.abs(Z-this.plane)>.04)continue;
+          if(kind===9&&radius<1&&d>10)continue;
+          if(kind===6&&d-radius>32)continue;
+          if(!water&&kind!==3&&kind!==19&&kind!==9&&d-radius>58)continue;
+          if(kind===4&&d-radius>(this.plane>.06?20:7))continue;
+          if(kind===9&&radius<2.3&&d-radius>16)continue;
+          if(kind===5&&radius<.16&&d>10)continue;
+          if(kind===19&&d-radius>86)continue;
+          if((kind===1||kind===7)&&d-radius>38)continue;
+          if(px<4.6&&kind!==2&&kind!==5&&kind!==4)continue;
+        }
         if(px<(shadow?1.45:mirror?1.14:.68))continue;
         const reach=mirror&&!eco&&(kind===1||kind===7)?105:clip;
         if(d-radius>reach && kind!==3 && kind!==19)continue;
@@ -228,11 +245,12 @@ export class Scene {
         const projected=px*(important?1.51:kind===4?.73:foliage?.76:1.);
         // Keep small strands of the same portrait at the same LOD.
         const hair=kind===25||!!(o.tag&1)||(kind===10&&px>r*350);
-        const lod=shadow||mirror?(projected>210?1:2):hair||projected>243?0:projected>66?1:2;
+        const lod=this.stream?(kind===5&&o.n>8000&&d<2.85?0:
+          (important||kind===10)&&d<6.5?1:2):shadow||mirror?(projected>210?1:2):hair||projected>243?0:projected>66?1:2;
         bins[lod][sizes[lod]++]=id;
       }
       if(sizes[0]+sizes[1]+sizes[2]===0)continue;
-      if(o.morph&&o.stamp!==this.tick){
+      if(!this.stream&&o.morph&&o.stamp!==this.tick){
         this.tracks.deform(this.tick,o.id,o.arrays[0],o.arrays[1]);
 
         this.uploadShape(o);
@@ -241,12 +259,13 @@ export class Scene {
       for(let lod=0;lod<3;lod++){
         const count=sizes[lod];
         if(!count)continue;
-        const range=o.ranges[lod];
+        const range=this.stream&&o.mobileRange||o.ranges[lod];
         draws.push({o,count,first:cursor/12,range});
         this.batches++;this.faces+=range.len/3*count;
         for(let j=0;j<count;j++){
           const start=bins[lod][j];
-          for(let k=0;k<12;k++)mtx[cursor++]=m[start+k];
+          if(this.stream){this.stream[cursor/12]=start;cursor+=12;}
+          else for(let k=0;k<12;k++)mtx[cursor++]=m[start+k];
         }
       }
     }

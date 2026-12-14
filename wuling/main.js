@@ -1,6 +1,6 @@
-import {installTour} from '../stereo.mjs?v=3';
+import {installTour} from '../stereo.mjs?v=4';
 let tour;
-import {startGL} from './device.js?v=3';
+import {startGL} from './device.js?v=4';
 import {startGPU} from './native.js';
 import {loadWorld} from './load.js';
 
@@ -249,7 +249,7 @@ async function start(source,native){
   controls();
   if(engine.gl && navigator.xr){
     tour=installTour(engine, {
-      audio, toggle, seek, sections:viewingSections, ink, inkCanvas,
+      audio, toggle, seek, sections:viewingSections,
       subtitles:()=>visible, level:()=>quality, style,
       onExit(){reset();last=0;wake();draw(performance.now())},
       onEnter(){cancelAnimationFrame(busy);fingers.clear()}

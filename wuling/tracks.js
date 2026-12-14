@@ -196,7 +196,7 @@ function poseFrame(track, frame, dst, temp) {
   }
 }
 
-function shapeFrame(shape, frame, dst, normal) {
+export function shapeFrame(shape, frame, dst, normal) {
   const { period, steps, lookup, rank, size, points, normals, order, origin, scale, weights } = shape
   const step = (frame % period) * steps / period
   const i = step | 0
@@ -280,5 +280,5 @@ export function readTracks(buffer) {
     if (shape) shapeFrame(shape, time(frame), positions, normals)
   }
 
-  return { animate, deform, morphIds: new Set(shapes.keys()) }
+  return { animate, deform, shapes, morphIds: new Set(shapes.keys()) }
 }

@@ -2,9 +2,9 @@
 +++ b/main.js
 @@ -1,3 +1,5 @@
 -import {startGL} from './device.js';
-+import {installTour} from '../stereo.mjs?v=3';
++import {installTour} from '../stereo.mjs?v=4';
 +let tour;
-+import {startGL} from './device.js?v=3';
++import {startGL} from './device.js?v=4';
  import {startGPU} from './native.js';
  import {loadWorld} from './load.js';
 @@ -183,4 +185,5 @@
@@ -24,7 +24,7 @@
    controls();
 +  if(engine.gl && navigator.xr){
 +    tour=installTour(engine, {
-+      audio, toggle, seek, sections:viewingSections, ink, inkCanvas,
++      audio, toggle, seek, sections:viewingSections,
 +      subtitles:()=>visible, level:()=>quality, style,
 +      onExit(){reset();last=0;wake();draw(performance.now())},
 +      onEnter(){cancelAnimationFrame(busy);fingers.clear()}
@@ -56,10 +56,15 @@
      if(!native&&!canvas.getContext('webgl2',{powerPreference:'high-performance',antialias:false,alpha:false})){
 --- a/device.js
 +++ b/device.js
-@@ -10 +10 @@
+@@ -0,0 +1 @@
++import {mobileRenderer} from '../fast.mjs?v=4';
+@@ -2 +3 @@
+-import {World} from './world.js';
++import {World} from './world.js?v=4';
+@@ -10 +11 @@
 -const header='#version 300 es\nprecision highp float;\nprecision highp int;\n';
 +const header='#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n';
-@@ -59 +59,21 @@
+@@ -59 +60,21 @@
 -  const grade=program(g,screen,finish),dome=program(g,screen,sky);
 +  const cinema=program(g,screen,finish),dome=program(g,screen,sky);
 +  // Copy colour and depth together. Depth blits on PICO can lose the
@@ -82,24 +87,35 @@
 +      vec3 c=texture(plate,st).rgb;
 +      frag=vec4(studioGrade(c,dot(st-.5,st-.5),lens.w,0.),1.);
 +    }`);
-@@ -98 +118 @@
+@@ -62,0 +84 @@
++  let mobile;
+@@ -81 +103 @@
+-    g.uniform2f(p.resolution,base.w,base.h);
++    if(p.resolution)g.uniform2f(p.resolution,base.w,base.h);
+@@ -98 +120 @@
 -  function frame(seconds,control,widthLimit=1600){
 +  function frame(seconds,control,widthLimit=1600,xr=null){
-@@ -102 +122 @@
+@@ -102,3 +124,3 @@
 -    const w=Math.max(16,Math.round(cssW*dpr)),h=Math.max(16,Math.round(cssH*dpr));
-+    const w=xr?.width??Math.max(16,Math.round(cssW*dpr)),h=xr?.height??Math.max(16,Math.round(cssH*dpr));
-@@ -104 +124 @@
+-    if(!base||w!==base.w||h!==base.h){
 -      canvas.width=w;canvas.height=h;
++    const w=xr?.width??Math.max(16,Math.round(cssW*dpr)),h=xr?.height??Math.max(16,Math.round(cssH*dpr));
++    if(!control.fast&&(!base||w!==base.w||h!==base.h)){
 +      if(!xr){canvas.width=w;canvas.height=h;}
-@@ -110,0 +131,6 @@
+@@ -110,0 +133,6 @@
 +    g.disable(g.CULL_FACE);g.disable(g.BLEND);g.disable(g.SCISSOR_TEST);
 +    g.depthMask(true);g.colorMask(true,true,true,true);
 +    // Canvas UI uploads flip their source vertically. Never flip the rows of instance matrices.
 +    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
 +    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
 +    g.bindVertexArray(null);
-@@ -113 +139,16 @@
+@@ -113 +141,21 @@
 -    set(shade);use(sun,1);world.draw(sun,1);
++    if(xr&&control.fast){
++      mobile??=mobileRenderer(g,world,program,vert,screen,paint,bind,use,target);
++      mobile(xr);
++      return {faces:world.faces,calls:world.batches};
++    }
 +    // Head motion does not change the authored sun or animation at a paused time.
 +    if(!xr || xr.shadowTime!==seconds || xr.shadowDetail!==control.detail){
 +      set(shade);use(sun,1);world.draw(sun,1);
@@ -116,7 +132,7 @@
 +  }
 +  function drawEye(w,h,xr,viewport){
 +    const {v,overWater}=world;
-@@ -117,4 +158,6 @@
+@@ -117,4 +165,6 @@
 -      g.bindFramebuffer(g.READ_FRAMEBUFFER,base.fb);
 -      g.bindFramebuffer(g.DRAW_FRAMEBUFFER,wet.fb);
 -      g.blitFramebuffer(0,0,w,h,0,0,w,h,g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT,g.NEAREST);
@@ -127,7 +143,7 @@
 +      g.depthFunc(g.ALWAYS);
 +      g.drawArrays(g.TRIANGLES,0,3);
 +      g.depthFunc(g.LEQUAL);
-@@ -127 +170,6 @@
+@@ -127 +177,6 @@
 -    set(null);g.disable(g.DEPTH_TEST);use(grade,0);
 +    if(xr){
 +      g.bindFramebuffer(g.FRAMEBUFFER,xr.framebuffer);
@@ -135,8 +151,11 @@
 +    }else set(null);
 +    const grade=xr&&sharp?sharp:cinema;
 +    g.disable(g.DEPTH_TEST);use(grade,0);
-@@ -133 +180,0 @@
+@@ -133 +187,0 @@
 -    return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
+@@ -136 +190 @@
+-  return {frame,world,gl:g,name:'WebGL 2'};
++  return {frame,world,gl:g,name:'WebGL 2',releaseXR(){mobile?.dispose();mobile=null;}};
 --- a/index.html
 +++ b/index.html
 @@ -12,12 +12,12 @@
@@ -159,6 +178,83 @@
  <script src="chapters.js?v=13"></script>
  <script src="ink.js?v=13"></script>
 -<script src="runtime/wuling.js?v=13"></script>
-+<script type="module" src="./main.js?v=3"></script>
++<script type="module" src="./main.js?v=4"></script>
  </body>
  </html>
+--- a/world.js
++++ b/world.js
+@@ -1 +1,2 @@
+-import {Scene} from './scene.js';
++import {terrainLOD} from '../fast.mjs?v=4';
++import {Scene} from './scene.js?v=4';
+@@ -15,0 +17 @@
++    if(navigator.xr)terrainLOD(o);
+@@ -55 +57 @@
+-  uploadShape(o){
++  uploadShape(o,positions=o.arrays[0],normals=o.arrays[1]){
+@@ -59 +61 @@
+-      gl.bufferSubData(gl.ARRAY_BUFFER,0,o.arrays[q]);
++      gl.bufferSubData(gl.ARRAY_BUFFER,0,q===0?positions:normals);
+--- a/scene.js
++++ b/scene.js
+@@ -2 +2 @@
+-import {readTracks} from './tracks.js';
++import {readTracks} from './tracks.js?v=4';
+@@ -43 +43 @@
+-function vegetation(w,m,t){
++function vegetation(w,m,t,fast){
+@@ -45 +45 @@
+-  for(let i=0;i<q.length;i+=4){
++  if(!fast)for(let i=0;i<q.length;i+=4){
+@@ -107 +107,3 @@
+-    this.tick=f+t;
++    // Keep camera interpolation at the headset rate. Sample the authored
++    // deformation tracks at their native cadence.
++    this.tick=control.fast?f:f+t;
+@@ -111,3 +113,6 @@
+-    this.tracks.animate(this.tick,this.m);
+-    if(this.conduct)this.conduct(v,this.time);
+-    else vegetation(this.raw,this.m,this.time);
++    if(!control.fast||this.sampleTick!==f){
++      this.tracks.animate(this.tick,this.m);
++      if(this.conduct)this.conduct(v,this.time);
++      else vegetation(this.raw,this.m,this.time,control.fast);
++      this.sampleTick=control.fast?f:null;
++    }
+@@ -216,0 +222,12 @@
++        if(this.stream){
++          if(kind===2&&Math.abs(Z-this.plane)>.04)continue;
++          if(kind===9&&radius<1&&d>10)continue;
++          if(kind===6&&d-radius>32)continue;
++          if(!water&&kind!==3&&kind!==19&&kind!==9&&d-radius>58)continue;
++          if(kind===4&&d-radius>(this.plane>.06?20:7))continue;
++          if(kind===9&&radius<2.3&&d-radius>16)continue;
++          if(kind===5&&radius<.16&&d>10)continue;
++          if(kind===19&&d-radius>86)continue;
++          if((kind===1||kind===7)&&d-radius>38)continue;
++          if(px<4.6&&kind!==2&&kind!==5&&kind!==4)continue;
++        }
+@@ -231 +248,2 @@
+-        const lod=shadow||mirror?(projected>210?1:2):hair||projected>243?0:projected>66?1:2;
++        const lod=this.stream?(kind===5&&o.n>8000&&d<2.85?0:
++          (important||kind===10)&&d<6.5?1:2):shadow||mirror?(projected>210?1:2):hair||projected>243?0:projected>66?1:2;
+@@ -235 +253 @@
+-      if(o.morph&&o.stamp!==this.tick){
++      if(!this.stream&&o.morph&&o.stamp!==this.tick){
+@@ -244 +262 @@
+-        const range=o.ranges[lod];
++        const range=this.stream&&o.mobileRange||o.ranges[lod];
+@@ -249 +267,2 @@
+-          for(let k=0;k<12;k++)mtx[cursor++]=m[start+k];
++          if(this.stream){this.stream[cursor/12]=start;cursor+=12;}
++          else for(let k=0;k<12;k++)mtx[cursor++]=m[start+k];
+--- a/tracks.js
++++ b/tracks.js
+@@ -199 +199 @@
+-function shapeFrame(shape, frame, dst, normal) {
++export function shapeFrame(shape, frame, dst, normal) {
+@@ -283,2 +283,2 @@
+-  return { animate, deform, morphIds: new Set(shapes.keys()) }
+-}
++  return { animate, deform, shapes, morphIds: new Set(shapes.keys()) }
++}

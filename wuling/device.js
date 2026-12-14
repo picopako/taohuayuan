@@ -1,5 +1,6 @@
+import {mobileRenderer} from '../fast.mjs?v=4';
 import {loadMaps} from './load.js';
-import {World} from './world.js';
+import {World} from './world.js?v=4';
 const vert="layout(location=0) in vec4 coord;\nlayout(location=1) in vec4 nrm;\nlayout(location=2) in vec4 tint;\nlayout(location=3) in vec2 rawUV;\nlayout(location=4) in vec3 moved;\nlayout(location=5) in vec3 flex;\nuniform vec4 origin,stepSize;\nuniform highp sampler2D matrices,materials;\nuniform mat4 vp;\nout vec3 P,N,albedo,local;\nout vec2 uv;\nout vec4 layer;\nvoid main(){\n  int id=int(origin.w)+gl_InstanceID;\n  ivec2 k=ivec2(3*(id%512),id/512);\n  vec4 a=texelFetch(matrices,k,0);\n  vec4 b=texelFetch(matrices,k+ivec2(1,0),0);\n  vec4 c=texelFetch(matrices,k+ivec2(2,0),0);\n  mat3 m=mat3(a.xyz,vec3(a.w,b.xy),vec3(b.zw,c.x));\n  local=stepSize.w>.5?moved:origin.xyz+stepSize.xyz*coord.xyz;\n  vec3 normal=stepSize.w>.5?flex:nrm.xyz;\n  P=m*local+c.yzw;\n  N=m*(normal/max(vec3(1.e-18),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));\n  layer=texelFetch(materials,ivec2(int(coord.w),0),0);\n  albedo=tint.rgb*tint.rgb;\n  uv=rawUV;\n  gl_Position=vp*vec4(P,1.);\n}\n";
 import {glPalette} from './palette.js';
 const common="uniform vec4 sun,light,weather;\nuniform vec3 eye;\nuniform vec4 soles[4];\nuniform float time,plane;\nuniform mat4 shadowMatrix;\nuniform highp sampler2DShadow shadows;\nuniform highp sampler2DArray maps;\nuniform vec2 resolution,zrange;\nfloat sat(float x){return clamp(x,0.,1.);}\nfloat sq(float x){return x*x;}\nfloat noise2(vec2 a){\n  vec2 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);\n  vec4 s=i.xyxy+vec4(0.,0.,1.,1.);\n  s=mod(s,289.);s=(s*34.+1.)*s;\n  vec4 n=mod(s.xzxz+s.yyww,289.);n=fract(n*(34.*n+1.)/41.);\n  return mix(mix(n.x,n.y,f.x),mix(n.z,n.w,f.x),f.y);\n}\nfloat fbm(vec2 p){return .59*noise2(p)+.27*noise2(p*2.4)+.14*noise2(p*5.31);}\nfloat distanceZ(float z){return zrange.x*zrange.y/(zrange.y-z*(zrange.y-zrange.x));}\n/*PALETTE*/\nvec3 sky(vec3 ray){return studioSky(ray);}\nvec3 haze(vec3 color,vec3 pos,vec3 d,float len){\n  if(RAIN)return rainAir(color,pos,d,len);\n  if(INK)return inkAir(color,pos,len);\n  if(QICHUN)return springHaze(color,pos,d,len);\n  float damp=sat(1.-sun.w*.215);\n  float density=.0022+damp*.0091;\n  float fog=max(0.,len-1.62)*density*(.141+.859*smoothstep(18.,114.,len));\n  fog*=.65+.35*exp(-.038*max(0.,pos.z));\n  if(len>37.)fog+=smoothstep(38.,167.,len)*(.09+.43*fbm(pos.xy*.016+vec2(.005,-.002)*time))*exp(-.058*max(0.,pos.z));\n  if(time>218.64&&time<224.43&&pos.y<10.)\n    fog+=smoothstep(218.69,224.2,time)*(1.-.273*(1.-smoothstep(14.,30.,len))*(1.-smoothstep(221.8,223.8,time)))*.089*max(0.,len-1.2)*(.44+1.08*fbm((pos.xy-.41*d.xy*len)*.089+vec2(-.113,.041)*time));\n  fog*=1.-.67*(1.-smoothstep(10.,28.,length(pos.xy-vec2(-25.6,97.9))))*smoothstep(23.,40.,len);\n  vec3 air=vec3(.423,.678,.99)*light.w+light.rgb*sun.w*(.021+.21*pow(sat(dot(d,sun.xyz)),3.2));\n  if(pos.x> -65.&&(pos.y<38.||pos.y>67.)){\n    float veil=min(44.,max(0.,len-2.))*(.000105+.00039*sat(dot(d,sun.xyz)))*(.42+.32*exp(-.14*max(0.,pos.z)));\n    color+=veil*light.rgb*sun.w;\n  }\n  return mix(color,air,1.-exp(-fog));\n}\nuniform float eps;\nfloat shadeLight(vec3 p,vec3 n){\n  vec3 q=(shadowMatrix*vec4(p+n*eps*.87,1.)).xyz*.5+.5;\n  if(any(lessThan(q,vec3(.001)))||any(greaterThan(q,vec3(.999))))return 1.;\n  q.z-=eps*(.0028+.0024*(1.-abs(dot(n,sun.xyz))));\n  vec2 delta=vec2(.61/2048.,.29/2048.);\n  return .25*(texture(shadows,q+vec3(delta,0.))+texture(shadows,q-vec3(delta,0.))+\n              texture(shadows,q+vec3(delta.y,-delta.x,0.))+texture(shadows,q-vec3(delta.y,-delta.x,0.)));\n}\n";
@@ -80,6 +81,7 @@ export async function startGL(canvas,source,progress){
   const atlas=await loadMaps(g,source.textures);
   progress(.91,'textures');
   const world=new World(g,source);
+  let mobile;
   const shade=target(g,2048,2048,true,false);
   let base,wet,mirror;
   const bind=(slot,tex,loc,kind=g.TEXTURE_2D)=>{
@@ -98,7 +100,7 @@ export async function startGL(canvas,source,progress){
     g.uniform1f(p.eps,2*world.span/shade.w);
     g.uniform1f(p.plane,world.plane);
     g.uniform1i(p.pass,pass);
-    g.uniform2f(p.resolution,base.w,base.h);
+    if(p.resolution)g.uniform2f(p.resolution,base.w,base.h);
     g.uniform2fv(p.zrange,world.depth);
     g.uniform3fv(p.eye,(pass===2?world.mirrorEye:world.eye).toArray());
     g.uniform4fv(p.sun,v,16,4);g.uniform4fv(p.light,v,20,4);
@@ -120,7 +122,7 @@ export async function startGL(canvas,source,progress){
     const aspect=cssW/cssH;
     const dpr=Math.min(window.devicePixelRatio||1,widthLimit/Math.max(cssW,cssH));
     const w=xr?.width??Math.max(16,Math.round(cssW*dpr)),h=xr?.height??Math.max(16,Math.round(cssH*dpr));
-    if(!base||w!==base.w||h!==base.h){
+    if(!control.fast&&(!base||w!==base.w||h!==base.h)){
       if(!xr){canvas.width=w;canvas.height=h;}
       if(base){base.free();wet.free();mirror.free()}
       base=target(g,w,h,false,hdr);
@@ -136,6 +138,11 @@ export async function startGL(canvas,source,progress){
     g.bindVertexArray(null);
     const {v,overWater}=world;
     g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);
+    if(xr&&control.fast){
+      mobile??=mobileRenderer(g,world,program,vert,screen,paint,bind,use,target);
+      mobile(xr);
+      return {faces:world.faces,calls:world.batches};
+    }
     // Head motion does not change the authored sun or animation at a paused time.
     if(!xr || xr.shadowTime!==seconds || xr.shadowDetail!==control.detail){
       set(shade);use(sun,1);world.draw(sun,1);
@@ -180,5 +187,5 @@ export async function startGL(canvas,source,progress){
     g.drawArrays(g.TRIANGLES,0,3);
   }
   progress(1,'done');
-  return {frame,world,gl:g,name:'WebGL 2'};
+  return {frame,world,gl:g,name:'WebGL 2',releaseXR(){mobile?.dispose();mobile=null;}};
 }

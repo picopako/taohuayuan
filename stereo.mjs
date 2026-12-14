@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js'
-import {installXR} from './pico.mjs?v=3'
+import {installXR} from './pico.mjs?v=4'
 
 const up=new T.Vector3(0,0,1)
 const headline={real:'武陵春',petal:'绮春',ink:'墨渡',rain:'听雨'}
@@ -65,15 +65,17 @@ export function installTour(engine,ui){
     const next=Math.max(0,Math.min(ui.sections.length-1,i+delta))
     ui.seek(ui.sections[next][0])
   }
+  const useMobile=()=>['light','auto'].includes(ui.level())&&['real','petal'].includes(ui.style)
   const vr=installXR(T,renderer,scene,base,{
     title:headline[ui.style]+' · 桃花源记|Peach Blossom Spring',
-    colors:themes[ui.style], sides:10, resolution:.72,
+    colors:themes[ui.style], sides:10, resolution:()=>useMobile()?(ui.level()==='light' ? .43 : .49):.72,
     controllerHint:'侧键播放或暂停 · 扳机确认 · 左摇杆选段|Grip to play · Trigger to select · Stick to skip',
     hint:'右捏播放或暂停 · 左捏下一段|Pinch R to play · L for next',
     actions:[['上一段|Previous',()=>skip(-1)],['播放 / 暂停|Play / pause',ui.toggle],['下一段|Next',()=>skip(1)]],
     anchor:stereo.anchor,
     enter(){ui.onEnter();stereo.shadowTime=-1;lastInk=-1;pinch=stepHeld=false},
     leave(){
+      engine.releaseXR()
       renderer.resetState()
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
       ui.onExit()
@@ -88,13 +90,16 @@ export function installTour(engine,ui){
   })
 
   // Keep the calligraphy at a readable depth and off the control panel.
-  // Upload only the band containing the calligraphy, at the film's 24 Hz.
+  // Update only the glyph band at 8 Hz. Its pose still tracks every frame.
   const band=document.createElement('canvas')
   const ctx=band.getContext('2d')
   const letters=new T.CanvasTexture(band)
   letters.colorSpace=T.SRGBColorSpace
   letters.generateMipmaps=false
   letters.minFilter=T.LinearFilter
+  const inkSurface=document.createElement('canvas')
+  inkSurface.width=896;inkSurface.height=504
+  const ink=window.WulingInk(inkSurface)
   const caption=new T.Mesh(new T.PlaneGeometry(2.35,1),new T.MeshBasicMaterial({
     map:letters,transparent:true,depthTest:false,depthWrite:false,toneMapped:false
   }))
@@ -104,15 +109,15 @@ export function installTour(engine,ui){
   function subtitle(pose,t){
     caption.visible=ui.subtitles()&&!vr.menu
     if(!caption.visible)return
-    if(lastInk!==Math.floor(t*24)){
-      ui.ink.draw(t)
-      const {width,height}=ui.inkCanvas
+    if(lastInk!==Math.floor(t*8)){
+      ink.draw(t)
+      const {width,height}=inkSurface
       const rows=Math.ceil(height*(height>width?.32:.25))
       if(band.width!==width||band.height!==rows){band.width=width;band.height=rows}
       ctx.clearRect(0,0,width,rows)
-      ctx.drawImage(ui.inkCanvas,0,height-rows,width,rows,0,0,width,rows)
+      ctx.drawImage(inkSurface,0,height-rows,width,rows,0,0,width,rows)
       letters.needsUpdate=true
-      lastInk=Math.floor(t*24)
+      lastInk=Math.floor(t*8)
     }
     caption.scale.y=2.35*band.height/band.width
     caption.quaternion.copy(pose.orientation)
@@ -126,27 +131,28 @@ export function installTour(engine,ui){
     const pose=frame.getViewerPose(renderer.xr.getReferenceSpace())
     const cameras=renderer.xr.getCamera().cameras
     const t=audio.currentTime
-    const scale={light:.67,auto:.9,high:1,ultra:1.12}[ui.level()]
-    control.detail={light:.39,auto:.74,high:1.21,ultra:1.51}[ui.level()]
+    control.fast=useMobile()
+    control.detail=control.fast ? (ui.level()==='light' ? .21 : .28) : {light:.39,auto:.74,high:1.21,ultra:1.51}[ui.level()]
+    const scale=control.fast?1:{light:.67,auto:.9,high:1,ultra:1.12}[ui.level()]
     stereo.width=Math.max(16,Math.round(cameras[0].viewport.z*scale))
     stereo.height=Math.max(16,Math.round(cameras[0].viewport.w*scale))
     stereo.views=pose.views.map((view,i)=>({projectionMatrix:view.projectionMatrix,
       transform:view.transform,viewport:cameras[i].viewport}))
     stereo.turn=vr.turn
     stereo.framebuffer=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
-    // A single simulation and shadow map feed the two independent water,
-    // colour and grading passes. Rebind Three's target before drawing UI.
+    // Both views share the simulation. Rebind Three's target before drawing UI.
     const result=engine.frame(t,control,0,stereo)
     renderer.resetState()
     subtitle(pose.transform,t)
     vr.draw()
     if(check)Object.assign(stats,result,{frames:stats.frames+1,views:pose.views.length,
-      menu:vr.menu,source:vr.source,time:t,glError:gl.getError(),width:stereo.width,height:stereo.height})
+      menu:vr.menu,source:vr.source,time:t,glError:stats.glError||(stats.frames%90===0?gl.getError():0),width:stereo.width,height:stereo.height})
   })
   vr.dispose=()=>{
     vr.disposed=true
     vr.entry.remove()
     renderer.xr.setAnimationLoop(null)
+    engine.releaseXR()
     renderer.dispose()
   }
   return vr
