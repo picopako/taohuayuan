@@ -1,6 +1,6 @@
-import {installTour} from '../stereo.mjs';
+import {installTour} from '../stereo.mjs?v=3';
 let tour;
-import {startGL} from './device.js';
+import {startGL} from './device.js?v=3';
 import {startGPU} from './native.js';
 import {loadWorld} from './load.js';
 

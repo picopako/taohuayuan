@@ -1,4 +1,5 @@
 // All poses and interaction targets below use metres in XR's local reference space.
+import { controllerMode, isController } from './controller.mjs?v=3'
 import { createPalmMenu } from './palm-menu.mjs'
 
 export function timer() {
@@ -46,7 +47,8 @@ export function installXR(T, renderer, scene, base, opts) {
   const viewer = vector(), forward = vector(), point = vector(), origin = vector(), facing = vector()
   const rot = new T.Quaternion(), up = new T.Vector3(0,1,0)
   const palm = createPalmMenu(), focus = timer(), away = timer()
-  const keys = new Map()
+  const keys = new Map(), controllers=controllerMode()
+  let controllerSelect=null
   const state = {
     active:false, menu:false, x:0, y:0, drive:0, steer:0, thrust:0, aim:0, elevation:0,
     action:false, pressed:false, grip:false, dt:0, source:'head', turn:0, begin, draw
@@ -79,7 +81,6 @@ export function installXR(T, renderer, scene, base, opts) {
       wasClear = renderer.autoClear
       session.addEventListener('end', finish, {once:true})
       session.addEventListener('visibilitychange', interrupt)
-      session.addEventListener('inputsourceschange', clearInput)
       session.addEventListener('selectstart', select)
       renderer.xr.enabled = true
       renderer.xr.setReferenceSpaceType('local')
@@ -91,7 +92,6 @@ export function installXR(T, renderer, scene, base, opts) {
       initPose = true
       state.turn = 0
       last = 0
-      hintUntil=0
       scene.add(rig)
       state.active = true
       entry.style.display = 'none'
@@ -111,7 +111,7 @@ export function installXR(T, renderer, scene, base, opts) {
   function clearInput() {
     keys.clear()
     state.x = state.y = state.drive = state.steer = state.thrust = 0
-    state.action = state.pressed = state.grip = false
+    state.action = state.pressed = state.grip = state.rightPinch = false
     blocked = true
     state.primaryHeld = previous = menuKey = snap = click = false
     transient = null
@@ -120,14 +120,16 @@ export function installXR(T, renderer, scene, base, opts) {
     palm.reset()
   }
   function interrupt() {
+    controllers.reset()
+    controllerSelect=null
     clearInput()
     initPose = true
     state.menu = false
+    state.source = 'head'
     opts.release?.()
   }
   function finish() {
     session.removeEventListener('visibilitychange',interrupt)
-    session.removeEventListener('inputsourceschange',clearInput)
     session.removeEventListener('selectstart',select)
     reference?.removeEventListener?.('reset',interrupt)
     reference = session = null
@@ -144,7 +146,8 @@ export function installXR(T, renderer, scene, base, opts) {
     const src = e.inputSource
     if (!state.active || !reference || session.visibilityState !== 'visible') return
     // Joint pinches and controller buttons are already edge detected below.
-    if (src.hand || (src.targetRayMode === 'tracked-pointer' && src.gamepad)) return
+    if(isController(src)){controllerSelect=src;return}
+    if(src.hand||state.source==='controller')return
     transient = e.frame.getPose(src.targetRaySpace,reference)?.transform
     click = true
   }
@@ -178,23 +181,18 @@ export function installXR(T, renderer, scene, base, opts) {
   const seal = new T.Group(), panel = new T.Group()
   rig.add(seal,panel)
   seal.renderOrder=panel.renderOrder=10000
-  const body = mesh(new T.CylinderGeometry(.085,.097,.04,opts.sides ?? 8),dark,1)
-  body.rotation.x=Math.PI/2
-  pin(seal,body,0,0,0)
-  const rim = mesh(new T.TorusGeometry(.083,.004,6,48),ink,2)
-  pin(seal,rim,0,0,.024)
-  const badge = label(256,256,.145,.145,3)
-  pin(seal,badge.m,0,0,.027)
-  const guide = label(896,100,.56,.063,4)
-  pin(seal,guide.m,-.04,.14,0)
-  const gc=guide.c
-  gc.fillStyle=dark
-  gc.beginPath();gc.roundRect(3,3,890,94,47);gc.fill()
-  gc.strokeStyle=ink;gc.lineWidth=4;gc.stroke()
-  gc.fillStyle=light;gc.font='600 40px system-ui,sans-serif';gc.textAlign='center'
-  gc.fillText(tr('掌心朝上或注视徽记 1 秒|Palm up or look at emblem for 1 s'),448,65,814)
-  guide.map.needsUpdate=true
-  let hintUntil=0
+  // A pierced jade bead on silk, with the blossom raised off the ring.
+  const rim=mesh(new T.TorusGeometry(.053,.003,9,56),0xf5c380,1)
+  pin(seal,rim,0,0,0)
+  const jade=mesh(new T.TorusGeometry(.048,.005,9,56),0xa7ddc6,2)
+  pin(seal,jade,0,0,.001)
+  const badge=label(256,256,.121,.121,3)
+  pin(seal,badge.m,0,0,.009)
+  const thread=mesh(new T.CylinderGeometry(.0014,.0014,.042,6),0xd2965a,1)
+  pin(seal,thread,0,-.075,0)
+  const bead=mesh(new T.SphereGeometry(.009,12,8),0xffc2ab,3)
+  bead.scale.y=1.48
+  pin(seal,bead,0,-.095,0)
   const pad = label(1152,640,1.08,.60,1)
   pin(panel,pad.m,0,0,0)
   const cursor = label(192,192,.058,.058,9)
@@ -204,13 +202,27 @@ export function installXR(T, renderer, scene, base, opts) {
   function emblem(target,size) {
     const c=target.c
     c.translate(size/2,size/2)
-    c.scale(size/100,size/100)
-    c.lineJoin=c.lineCap='round'
-    c.lineWidth=4
-    c.strokeStyle=light
-    c.shadowColor=ink
-    c.shadowBlur=14
-    c.stroke(new Path2D(opts.icon))
+    c.scale(size/256,size/256)
+    const blush=c.createLinearGradient(0,-108,0,0)
+    blush.addColorStop(0,'#fff6e5')
+    blush.addColorStop(.54,ink)
+    blush.addColorStop(1,'#bb5361')
+    const petal=new Path2D('M0 -6 C-16 -19 -67 -57 -47 -91 Q-27 -119 0 -97 Q27 -119 47 -91 C67 -57 16 -19 0 -6')
+    c.lineWidth=3
+    for(let i=0;i<5;i++){
+      c.rotate(tau/5)
+      c.shadowColor='#5b2c28aa';c.shadowBlur=8
+      c.fillStyle=blush;c.fill(petal)
+      c.shadowBlur=0;c.strokeStyle='#fff0d4';c.stroke(petal)
+    }
+    for(let i=0;i<15;i++){
+      c.rotate(tau/15)
+      const y=i%2?-31:-42
+      c.strokeStyle='#ffdf92'
+      c.beginPath();c.moveTo(0,0);c.lineTo(2,y);c.stroke()
+      c.fillStyle='#fff7c6'
+      c.beginPath();c.arc(2,y,4,0,tau);c.fill()
+    }
     target.map.needsUpdate=true
   }
   emblem(badge,256)
@@ -257,9 +269,9 @@ export function installXR(T, renderer, scene, base, opts) {
       text(b.text,b.x+b.w/2,b.y+b.h/2,41,i===hit?dark:light,320)
     }
     const mode={head:'头瞄|Head',gaze:'注视|Gaze',controller:'手柄|Controller',select:'点选|Select'}[state.source]
-    text(tr(mode)+'  ·  '+tr('停留 1 秒|Hold 1 s'),277,312,33,ink,470)
-    text(tr('移出 1 秒收起|Look away 1 s to hide'),864,312,31,ink,466)
-    text(tr(opts.hint),576,568,31,light,1050)
+    text(tr(mode)+'  ·  '+tr(state.source==='controller'?'扳机确认|Trigger to select':'停留 1 秒|Hold 1 s'),277,312,33,ink,470)
+    text(tr('移出 1 秒收起|Aim away 1 s to hide'),864,312,31,ink,466)
+    text(tr(state.source==='controller'&&opts.controllerHint||opts.hint),576,568,31,light,1050)
     pad.map.needsUpdate=true
   }
 
@@ -271,7 +283,7 @@ export function installXR(T, renderer, scene, base, opts) {
     ray.set(0,0,-1).applyQuaternion(pose.orientation).applyQuaternion(inverse)
     if(ray.z>=-.001 || local.z<=0) return -2
     point.copy(local).addScaledVector(ray,-local.z/ray.z)
-    if(target===seal) return point.lengthSq()<.013 ? 6 : -2
+    if(target===seal) return point.lengthSq()<.0225 ? 6 : -2
     const x=(point.x/1.08+.5)*1152, y=(.5-point.y/.60)*640
     if(x<0 || y<0 || x>1152 || y>640)return -2
     return buttons.findIndex(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)
@@ -289,7 +301,6 @@ export function installXR(T, renderer, scene, base, opts) {
   function open(pose) {
     close()
     state.menu=true
-    hintUntil=-1
     place(panel,pose,0,0,-1.25)
     opts.release?.()
   }
@@ -302,78 +313,82 @@ export function installXR(T, renderer, scene, base, opts) {
     }
     viewer.copy(view.position)
     state.dt=last ? Math.min(.05,Math.max(0,(now-last)/1000)):0
-    if(now-last>250 || last>now) { clearInput();opts.release?.() }
+    if(now-last>550 || last>now) { clearInput();opts.release?.() }
     last=now
-    if(!hintUntil)hintUntil=now+6500
-    guide.m.visible=now<hintUntil
     if(initPose) {
       opts.anchor(view)
       origin.copy(viewer)
-      place(seal,view,.61,-.19,-1.26)
+      place(seal,view,.87,-.56,-1.26)
+      seal.quaternion.setFromUnitVectors(forward.set(0,0,1),point.subVectors(viewer,seal.position).normalize())
       initPose=false
     }
-    const hands=palm.sample(now,frame,reference,session.inputSources,view)
-    let gaze, pointer, right=false, left=false, menu=false, trigger=false, grip=false
+    const sources=Array.from(session.inputSources)
+    const {pointer,active,changed}=controllers.sample(now,frame,reference,sources,controllerSelect)
+    const selected=!!pointer&&controllerSelect===pointer.s
+    controllerSelect=null
+    if(changed){
+      clearInput()
+      blocked=!pointer
+      opts.release?.()
+    }
+    let hands={},gaze,right=false,left=false,menu=false,trigger=false,grip=false
     let sx=0,sy=0,spin=0
     const target=state.menu?panel:seal
-    const dual=Array.from(session.inputSources).some(s=>!s.hand && s.gamepad && s.handedness==='left')
-    for(const s of session.inputSources) {
-      if(s.hand) {
-        const down=pinch(frame,s,reference,keys.get(s))
-        keys.set(s,down)
-        if(s.handedness==='left') left ||= down
-        else right ||= down
-      } else if(s.targetRayMode==='gaze') {
-        gaze=frame.getPose(s.targetRaySpace,reference)?.transform
-      } else if(s.targetRayMode==='tracked-pointer') {
-        const pose=frame.getPose(s.targetRaySpace,reference)?.transform
-        const pad=s.gamepad, buttons=pad?.buttons
-        const down=!!buttons?.[0]?.pressed
-        if(pose && hit(target,pose)!==-2 && (!pointer || down))pointer=pose
-        trigger ||= down
-        menu ||= !!(buttons?.[4]?.pressed || buttons?.[5]?.pressed)
-        grip ||= !!buttons?.[1]?.pressed
-        const axes=pad?.axes
-        if(axes?.length>=2) {
+    if(pointer){
+      trigger=selected||!!pointer.buttons[0]?.pressed
+      const dual=sources.some(s=>isController(s)&&s.handedness==='left')
+      for(const {s,buttons,axes} of active){
+        menu ||= !!(buttons[4]?.pressed||buttons[5]?.pressed)
+        grip ||= !!buttons[1]?.pressed
+        if(axes.length>=2){
           const x=dead(axes[axes.length-2]),y=-dead(axes[axes.length-1])
-          if(s.handedness==='right' && dual)spin=x
+          if(s.handedness==='right'&&dual)spin=x
           else {sx=x;sy=y}
+        }
+      }
+    }else{
+      hands=palm.sample(now,frame,reference,sources,view)
+      for(const s of sources){
+        if(s.hand){
+          const down=pinch(frame,s,reference,keys.get(s))
+          keys.set(s,down)
+          if(s.handedness==='left')left ||= down
+          else right ||= down
+        }else if(s.targetRayMode==='gaze'){
+          gaze=frame.getPose(s.targetRaySpace,reference)?.transform
         }
       }
     }
     const down=left||right||trigger||click, edge=down&&!previous
-    const primaryEdge=(left||trigger)&&!state.primaryHeld
-    state.primaryHeld=left||trigger
+    const primaryEdge=left&&!state.primaryHeld
+    state.primaryHeld=left
     previous=down
     if(!down&&!grip&&!sx&&!sy)blocked=false
-    const menuPress=menu&&!menuKey
+    const menuPress=(menu&&!menuKey)||(!state.menu&&trigger&&edge)
     menuKey=menu
-    const sight=gaze||view
-    // A resting controller must not steal dwell or prevent dismissal.
-    const pointing=pointer && (trigger || (!gaze && hit(target,sight)===-2))
-    const pose=transient||(pointing?pointer:sight)
-    state.source=transient?'select':pointing?'controller':gaze?'gaze':'head'
+    const pose=pointer?.ray||transient||gaze||view
+    state.source=pointer?'controller':transient?'select':gaze?'gaze':'head'
     const h=hit(target,pose)
     const inside=h!==-2
-    const confirm=(edge||click)&&!blocked
+    const confirm=(edge||click)&&(!blocked||changed&&!!pointer)
     transient=null;click=false
-    const tick=focus(h>=0 && (!pointing || trigger)?state.source+h:null,now,confirm)
+    const tick=focus(!pointer&&h>=0?state.source+h:null,now,confirm)
     if(menuPress){if(state.menu)close();else open(view)}
-    else if(!state.menu) {
-      if(hands.open||tick.fire)open(view)
-    } else if(away(hit(target,sight)!==-2||confirm?null:'away',now).fire)close()
-    else if(h>=0&&tick.fire) {
+    else if(!state.menu){
+      if(hands.open)open(view)
+      else if(tick.fire)open(pose)
+    }else if(away(inside?null:'away',now).fire)close()
+    else if(h>=0&&(pointer?confirm:tick.fire)){
       activatedAt=now
       buttons[h].run()
       blocked=true
     }
-    hit(target,pose)
     const hovering = target===(state.menu?panel:seal) && inside
     current=hovering?h:-1
     seal.visible=!state.menu
     panel.visible=state.menu
-    rim.scale.setScalar(1+.05*Math.sin(now*.003))
-    badge.m.position.z=.031+.006*Math.sin(now*.003)
+    seal.scale.setScalar(hovering?1.16:1)
+    badge.m.position.z=.013+.004*Math.sin(now*.003)
     center.m.visible=state.menu
     if(state.menu) {
       paint(current)
@@ -381,7 +396,7 @@ export function installXR(T, renderer, scene, base, opts) {
       center.m.rotateZ(.14*Math.sin(now*.004))
       center.m.scale.setScalar(1+.10*Math.sin(now*.005)+(now-activatedAt<230?.20:0))
     }
-    cursor.m.visible=hovering||state.menu
+    cursor.m.visible=hovering||state.menu||!!pointer
     if(cursor.m.visible) {
       const dist=hovering ? point.applyQuaternion(target.quaternion).add(target.position).distanceTo(pose.position) : 1.18
       cursor.m.position.set(0,0,-dist+.05).applyQuaternion(pose.orientation).add(pose.position)
@@ -393,15 +408,15 @@ export function installXR(T, renderer, scene, base, opts) {
       ring.m.position.copy(hands.anchor);ring.m.position.y+=.055
       ring.m.quaternion.copy(view.orientation);progress(ring,hands.progress)
     }
-    const free=!state.menu&&!blocked&&(!inside||pointing&&!trigger)&&!hands.anchor&&!menuPress
+    const free=!state.menu&&!blocked&&(!inside||!!pointer)&&!hands.anchor&&!menuPress
     if(free&&Math.abs(spin)>.7&&!snap)state.turn-=Math.sign(spin)*Math.PI/6
     snap=Math.abs(spin)>.42
-    forward.set(0,0,-1).applyQuaternion(sight.orientation)
+    forward.set(0,0,-1).applyQuaternion(pose.orientation)
     state.aim=Math.atan2(forward.x,-forward.z)-state.turn
     state.aim=Math.atan2(Math.sin(state.aim),Math.cos(state.aim))
     state.elevation=forward.y
     state.rightPinch=free&&right
-    state.action=free&&(left||trigger||state.source==='select')
+    state.action=free&&(left||state.source==='select')
     state.pressed=free&&(primaryEdge||state.source==='select')
     state.grip=free&&grip
     state.steer=free?sx:0

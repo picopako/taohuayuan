@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.module.js'
 let buttonElement
-const ctx=new Proxy({}, {get:()=>()=>{}})
+const ctx=new Proxy({}, {get:()=>()=>({addColorStop(){}})})
 globalThis.window={isSecureContext:true}
 Object.defineProperty(globalThis,'navigator',{value:{language:'zh-CN'}})
 globalThis.Path2D=class {}
@@ -24,7 +24,7 @@ const start=async()=>{await new Promise(resolve=>setTimeout(resolve,0));await do
 await start()
 const origin=new T.Vector3(),front=new T.Vector3(0,0,-1)
 const ray=(x=0,y=0,z=-1)=>({position:origin,orientation:new T.Quaternion().setFromUnitVectors(front,new T.Vector3(x,y,z).normalize())})
-const seal=ray(.61,-.19,-1.26),button=ray(-.341,.127,-1.25),exit=ray(.341,-.112,-1.25),center=ray(),away=ray(2)
+const seal=ray(.87,-.56,-1.26),button=ray(-.341,.127,-1.25),exit=ray(.341,-.112,-1.25),center=ray(),away=ray(2)
 let target=seal,head=center,now=1000
 const frame={getViewerPose:()=>({transform:head}),getPose:()=>({transform:target}),getJointPose:j=>({transform:{position:j}})}
 function tick(delta=0){now+=delta;if(v.begin(now,frame))v.draw()}
@@ -34,10 +34,10 @@ session.inputSources=[gaze]
 hold(990);assert(!v.menu,'0.99s seal')
 target=center;tick(2);target=seal;hold(990);assert(!v.menu,'cancel seal')
 tick(10);assert(v.menu&&v.source==='gaze','gaze open')
-target=button;hold(990);assert(hits===0,'0.99s button');tick(10);hold(1500);assert(hits===1,'button fires once')
-target=center;hold(1500);assert(v.menu,'blank stays open')
+target={position:origin,orientation:seal.orientation.clone().multiply(button.orientation)};hold(990);assert(hits===0,'0.99s button');tick(10);hold(1500);assert(hits===1,'button fires once')
+target=seal;hold(1500);assert(v.menu,'blank stays open')
 target=away;hold(990);assert(v.menu,'0.99s away')
-target=center;tick(2);target=away;hold(990);assert(v.menu,'away cancel')
+target=seal;tick(2);target=away;hold(990);assert(v.menu,'away cancel')
 tick(10);assert(!v.menu,'auto hide')
 target=seal;hold(800);session.visibilityState='hidden';tick(2);session.visibilityState='visible';hold(300);assert(!v.menu,'interrupt clears timer')
 const joint=(x,z)=>({x,y:-.28,z})
@@ -57,13 +57,52 @@ session.inputSources=[left];hold(1000);assert(v.menu,'left palm opens')
 session.inputSources=[gaze];target=exit;hold(1000);assert(!v.active&&scene.children.length===0,'exit and detach')
 await start()
 const pad={targetRayMode:'tracked-pointer',handedness:'left',gamepad:{buttons:Array.from({length:6},()=>({pressed:false})),axes:[0,0,0,0]}}
-session.inputSources=[pad];target=away;tick(10)
+session.inputSources=[pad];target=center;tick(10)
 pad.gamepad.axes[3]=-1;tick(16);assert(v.y===1,'controller move')
 pad.gamepad.buttons[4].pressed=true;tick(16);assert(v.menu&&!v.y,'menu blocks game')
 pad.gamepad.axes[3]=0;pad.gamepad.buttons[4].pressed=false;tick(16)
 pad.gamepad.buttons[0].pressed=true;target=button;tick(16);assert(hits===2,'controller confirm')
 hold(1200);assert(hits===2,'controller latch')
 pad.gamepad.buttons[0].pressed=false;tick(16);target=exit;pad.gamepad.buttons[0].pressed=true;tick(16);assert(!v.active,'controller exit')
+await start()
+let heldRay=center,jointsRead=0,gazeRead=0
+pad.targetRaySpace={}
+gaze.targetRaySpace={}
+frame.getPose=space=>{
+ if(space===pad.targetRaySpace)return heldRay&&{transform:heldRay}
+ gazeRead++
+ return {transform:target}
+}
+frame.getJointPose=j=>{jointsRead++;return {transform:{position:j}}}
+pad.gamepad.buttons[0].pressed=false
+session.inputSources=[gaze,pad];target=seal;hold(900)
+assert(!v.menu&&v.source==='gaze','idle controller leaves gaze active')
+heldRay={...center,position:new T.Vector3(0,.05,0)}
+session.inputSources.push(right)
+gazeRead=jointsRead=0
+hold(1250)
+assert(!v.menu&&v.source==='controller'&&!gazeRead&&!jointsRead,'lift suppresses gaze and palm, cancels dwell')
+pad.gamepad.buttons[0].pressed=true;tick(16)
+assert(v.menu,'trigger opens from outside')
+pad.gamepad.buttons[0].pressed=false
+target=away;heldRay=button;hold(1150)
+assert(v.menu&&hits===2&&!gazeRead&&!jointsRead,'controller hover ignores gaze and requires trigger')
+pad.gamepad.buttons[0].pressed=true;tick(16)
+assert(hits===3,'only controller confirms')
+pad.gamepad.buttons[0].pressed=false
+session.inputSources=[gaze,pad];target=exit;heldRay=away;hold(1010)
+assert(v.active&&!v.menu,'only controller dismisses')
+target=seal;hold(1850)
+assert(!v.menu&&v.source==='gaze','stationary controller returns to gaze with a fresh timer')
+hold(1000)
+assert(v.menu,'dwell works after putting controller down')
+heldRay=center;pad.gamepad.buttons[1].touched=true;tick(10)
+assert(v.source==='controller','touch resumes controller')
+heldRay=null;tick(16)
+assert(v.source==='gaze','lost tracking releases controller')
+session.inputSources=[right];target=center;hold(1100)
+assert(v.source==='head','hand with no gaze uses head')
+await session.end()
 const handInput=hand('right')
 const thumb=handInput.hand.get('thumb-tip')
 Object.assign(thumb,joint(.045,-.39))
@@ -81,7 +120,7 @@ const seated=new T.Vector3(2.1,1.4,-.7),yaw=new T.Quaternion().setFromAxisAngle(
 stereo.anchor({position:seated,orientation:yaw})
 stereo.turn=0
 const world={eye:new T.Vector3(-2,-34,1.9),aim:new T.Vector3(-3,-24,1.7),
-  vp:new T.Matrix4(),mirror:new T.Matrix4(),mirrorEye:new T.Vector3(),plane:.05}
+  vp:new T.Matrix4(),mirror:new T.Matrix4(),mirrorEye:new T.Vector3(),plane:.05,depth:[.05,1720]}
 const centre=world.eye.clone()
 stereo.prepare(world)
 const projectionMatrix=new T.Matrix4().makePerspective(-.05,.05,.05,-.05,.05,1720).elements
@@ -99,4 +138,8 @@ projectEye(0)
 const projected=world.aim.clone().applyMatrix4(world.vp)
 assert(Math.hypot(projected.x,projected.y)<1e-6,'target at optical centre')
 assert(Math.abs(world.depth[0]-.05)<1e-6&&Math.abs(world.depth[1]-1720)<1e-4,'depth range')
+projectionMatrix[10]=-1
+projectionMatrix[8]=.13
+projectEye(0)
+assert(world.vp.elements.every(Number.isFinite)&&Math.abs(world.aim.clone().applyMatrix4(world.vp).x+.13)<1e-5,'infinite far, asymmetric lens')
 console.log('Stereo geometry passed')

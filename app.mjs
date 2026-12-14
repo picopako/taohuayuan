@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.js';
 import {buildLandscape,STAGES} from './land.mjs?v=spring-2';
+import {controllerMode,isController} from './controller.mjs?v=3';
 import {createPalmMenu} from './palm-menu.mjs';
 const zh={
  title:'桃花源记',subtitle:'溪沿 · 山隙 · 田园',chapters:['第一景 · 武陵桃溪','第二景 · 山口微明','第三景 · 阡陌桑田'],
@@ -101,9 +102,9 @@ function boot(){
  const poseMeter={eyes:0,requested90:false,refreshRate:null,scene:0,panel:false,opening:0,dwell:0,triangles:0,calls:0,aimSource:null,activeButton:-1,headButton:-1};
  const verifyCenter=new T.Vector3(),verifyPose=new T.Vector3(),verifyDelta=new T.Vector3(),verifyInverse=new T.Matrix4();
  if(verify)window.peachXR=()=>({...poseMeter,chapter:i,reticle:reticle.visible,transition:Boolean(transition),reticleReference:verifyCenter.toArray(),reticleOffset:verifyDelta.toArray(),reticleEyeDraws:{...reticleEyeDraws},reticleConfirmHue:reticleMaterial.uniforms.focusGlow.value});
- const palms=createPalmMenu(), ray=new T.Raycaster(), mat=new T.Matrix4();
+ const controllers=controllerMode(), palms=createPalmMenu(), ray=new T.Raycaster(), mat=new T.Matrix4();
  const pos=new T.Vector3(),forward=new T.Vector3(),center=new T.Vector3(),right=new T.Vector3(),target=new T.Vector3();
- let baseYaw=0,drag=null,yaw=0,pitch=0,hover=-1,hoverAt=0,latched=false,outside=null,painted='',counterStep=-1,transition=null,ending=false,stageAnchored=false,last=0,noHandsAt=null,tracked=false;
+ let baseYaw=0,drag=null,yaw=0,pitch=0,hover=-1,hoverAt=0,latched=false,outside=null,painted='',counterStep=-1,transition=null,ending=false,stageAnchored=false,last=0,usingPad=false,selectedPad=null,held=false;
  const stageLook=new T.Vector3(), up=new T.Vector3(0,1,0);
  function placeDesktop(){
   const {position,target:aim}=STAGES[i];
@@ -205,7 +206,7 @@ function boot(){
   ctx.fillStyle='#a0524b';ctx.font='600 29px Georgia,serif';ctx.fillText(copy.title,63,76,836);
   ctx.fillStyle='#30483c';ctx.font='bold 56px Georgia,serif';ctx.fillText(copy.chapters[i],63,137,965);
   ctx.fillStyle='#463f30';ctx.font='35px Georgia,serif';ctx.fillText(copy.quotes[i],64,200,945);
-  ctx.fillStyle='#6a523d';ctx.font='26px system-ui';ctx.fillText(copy.waiting,65,251,925);
+  ctx.fillStyle='#6a523d';ctx.font='26px system-ui';ctx.fillText(source==='controller'?(copy===zh?'手柄指向按钮，按扳机确认':'Aim with the controller and press the trigger'):copy.waiting,65,251,925);
   ctx.fillStyle='#995048';ctx.beginPath();ctx.roundRect(923,55,49,49,10);ctx.fill();
   ctx.fillStyle='#f9e8c2';ctx.textAlign='center';ctx.font='bold 23px Georgia,serif';
   ctx.fillText('桃',947,81);
@@ -252,20 +253,26 @@ function boot(){
   if(action===2&&session&&!ending){ending=true;void session.end().catch(()=>{ending=false;});}
  }
  function updateMenu(now,frame,ref,viewer){
-  const p=palms.sample(now,frame,ref,session.inputSources,viewer);
-  tracked=p.tracked;
-  if(tracked)noHandsAt=null;else noHandsAt??=now;
+  const {pointer,changed}=controllers.sample(now,frame,ref,Array.from(session.inputSources),selectedPad);
+  if(changed){
+   palms.reset();hover=-1;latched=false;outside=null;held=false;
+  }
+  usingPad=!!pointer;
+  const down=usingPad&&(selectedPad===pointer.s||pointer.buttons[0]?.pressed);
+  const press=down&&!held;
+  held=down;selectedPad=null;
+  const p=usingPad?{progress:0}:palms.sample(now,frame,ref,session.inputSources,viewer);
   if(!panel.visible){
    reticle.visible=false;
    renderCounter(p.progress,p.anchor,viewer);poseMeter.opening=p.progress;
-   if(p.open){counter.visible=false;openPanel(viewer);renderPanel();drawReticle(viewer,now,false);}
+   if(p.open||press){counter.visible=false;openPanel(viewer);renderPanel();drawReticle(viewer,now,false);}
   }else{
    counter.visible=false;poseMeter.opening=0;
    // A valid continuous runtime aim takes precedence, including misses. WebXR
    // 'gaze' can be head-based; never label it raw eye tracking. Transient
    // runtime targets are accepted through select, not as a continuous ray.
-   let aim=viewer,sourceMode='head';
-   for(const source of session.inputSources)if(source.targetRayMode==='gaze'){
+   let aim=pointer?.ray||viewer,sourceMode=usingPad?'controller':'head';
+   if(!usingPad)for(const source of session.inputSources)if(source.targetRayMode==='gaze'){
     try{const pose=frame.getPose(source.targetRaySpace,ref);if(pose){aim=pose.transform;sourceMode='runtime-gaze';break;}}
     catch{/* Unsupported runtime ray; retain the labeled head fallback. */}
    }
@@ -276,14 +283,15 @@ function boot(){
    if(!inside){outside??=now;if(now-outside>=1000){closePanel();return;}}
    else outside=null;
    if(action!==hover){hover=action;hoverAt=now;latched=false;}
-   const percent=action<0?0:Math.min(1,Math.max(0,(now-hoverAt)/1000));
+   const percent=usingPad||action<0?0:Math.min(1,Math.max(0,(now-hoverAt)/1000));
    poseMeter.dwell=percent;
    renderPanel(action,percent,sourceMode);
-   if(percent>=1&&!latched){latched=true;confirm(action,now);}
+   if(press&&action>=0)confirm(action,now);
+   else if(percent>=1&&!latched){latched=true;confirm(action,now);}
   }
  }
  function scrub(){
-  palms.reset();closePanel();counter.visible=false;poseMeter.opening=0;poseMeter.dwell=0;noHandsAt=null;tracked=false;
+  palms.reset();closePanel();counter.visible=false;poseMeter.opening=0;poseMeter.dwell=0;controllers.reset();usingPad=held=false;selectedPad=null;
  }
  $('prev').onclick=()=>pickScene(i-1);$('next').onclick=()=>pickScene(i+1);
  $('lang').onclick=()=>{copy=copy===zh?en:zh;text();painted='';};
@@ -316,24 +324,13 @@ function boot(){
    };
    captured.addEventListener('end',clear,{once:true});
    captured.addEventListener('visibilitychange',()=>{if(captured.visibilityState!=='visible')scrub();});
-   captured.addEventListener('select',ev=>{
+   captured.addEventListener('selectstart',ev=>{
     if(session!==captured||ending||transition||captured.visibilityState!=='visible')return;
+    if(isController(ev.inputSource)){selectedPad=ev.inputSource;return;}
+    if(usingPad||!panel.visible)return;
     const ref=renderer.xr.getReferenceSpace();
-    if(!ref)return;
-    try{
-     const viewer=ev.frame.getViewerPose(ref)?.transform;
-     const transform=ev.frame.getPose(ev.inputSource.targetRaySpace,ref)?.transform;
-     const controller=!ev.inputSource.hand&&ev.inputSource.targetRayMode==='tracked-pointer';
-     if(controller){
-      const wristVisible=Array.from(captured.inputSources).some(source=>{
-       try{const wrist=source.hand?.get('wrist');return !!wrist&&!!ev.frame.getJointPose?.(wrist,ref);}
-       catch{return false;}
-      });
-      if(tracked||wristVisible||noHandsAt===null||performance.now()-noHandsAt<900)return;
-     }
-     if(!panel.visible && viewer && controller){openPanel(viewer);renderPanel();return;}
-     if(transform&&panel.visible)confirm(actionFor(transform).action,performance.now());
-    }catch{/* canceled XR event */}
+    const transform=ref&&ev.frame.getPose(ev.inputSource.targetRaySpace,ref)?.transform;
+    if(transform)confirm(actionFor(transform).action,performance.now());
    });
    try{await renderer.xr.setSession(captured);}catch(e){try{await captured.end();}catch{}clear();throw e;}
    if(session===captured&&captured.supportedFrameRates?.includes(90)&&captured.updateTargetFrameRate&&captured.frameRate!==90){
@@ -355,7 +352,7 @@ function boot(){
    if(!stageAnchored){placeXR(viewer);stageAnchored=true;}
    if(transition){
     // Keep observing palm release during the fade, without opening any panel.
-    palms.sample(now,frame,ref,session.inputSources,viewer);
+    if(!usingPad)palms.sample(now,frame,ref,session.inputSources,viewer);
     const elapsed=now-transition.start;
     if(elapsed>=220&&!transition.changed){
      i=transition.next;placeXR(viewer);transition.changed=true;text();

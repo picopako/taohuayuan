@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js'
-import {installXR} from './pico.mjs'
+import {installXR} from './pico.mjs?v=3'
 
 const up=new T.Vector3(0,0,1)
 const headline={real:'武陵春',petal:'绮春',ink:'墨渡',rain:'听雨'}
@@ -40,7 +40,11 @@ export function stereoViews() {
       world.eye.setFromMatrixPosition(camera).add(centre)
       camera.setPosition(world.eye)
       proj.fromArray(view.projectionMatrix)
-      world.depth=[proj.elements[14]/(proj.elements[10]-1),proj.elements[14]/(proj.elements[10]+1)]
+      // Preserve the runtime's asymmetric lens, but use the film's finite
+      // clip range for depth reconstruction, even on infinite-far runtimes.
+      const [near,far]=world.depth
+      proj.elements[10]=-(far+near)/(far-near)
+      proj.elements[14]=-2*near*far/(far-near)
       world.vp.multiplyMatrices(proj,camera.invert())
       world.mirror.multiplyMatrices(world.vp,reflect)
       world.mirrorEye.copy(world.eye).applyMatrix4(reflect)
@@ -63,9 +67,9 @@ export function installTour(engine,ui){
   }
   const vr=installXR(T,renderer,scene,base,{
     title:headline[ui.style]+' · 桃花源记|Peach Blossom Spring',
-    icon:'M0 -17 C-25 -51 25 -51 0 -17 C26 -52 56 -9 17 -5 C55 10 25 50 10 14 C10 55 -30 43 -10 14 C-44 39 -55 -9 -17 -5 C-57 -22 -20 -50 0 -17 M-5 0 A5 5 0 1 0 5 0 A5 5 0 1 0 -5 0',
-    colors:themes[ui.style], sides:10, resolution:.68,
-    hint:'右捏播放或暂停 · 左捏下一段 · 摇杆选段|Pinch R to play · L for next · Stick to skip',
+    colors:themes[ui.style], sides:10, resolution:.72,
+    controllerHint:'侧键播放或暂停 · 扳机确认 · 左摇杆选段|Grip to play · Trigger to select · Stick to skip',
+    hint:'右捏播放或暂停 · 左捏下一段|Pinch R to play · L for next',
     actions:[['上一段|Previous',()=>skip(-1)],['播放 / 暂停|Play / pause',ui.toggle],['下一段|Next',()=>skip(1)]],
     anchor:stereo.anchor,
     enter(){ui.onEnter();stereo.shadowTime=-1;lastInk=-1;pinch=stepHeld=false},
@@ -75,11 +79,11 @@ export function installTour(engine,ui){
       ui.onExit()
     },
     input(v){
-      if(v.rightPinch&&!pinch)ui.toggle()
+      if((v.rightPinch||v.grip)&&!pinch)ui.toggle()
       if(v.pressed)skip(1)
       if(Math.abs(v.steer)>.7&&!stepHeld)skip(Math.sign(v.steer))
       stepHeld=Math.abs(v.steer)>.4
-      pinch=v.rightPinch
+      pinch=v.rightPinch||v.grip
     }
   })
 
@@ -122,8 +126,8 @@ export function installTour(engine,ui){
     const pose=frame.getViewerPose(renderer.xr.getReferenceSpace())
     const cameras=renderer.xr.getCamera().cameras
     const t=audio.currentTime
-    const scale={light:.63,auto:.83,high:1,ultra:1}[ui.level()]
-    control.detail={light:.35,auto:.56,high:.92,ultra:1.22}[ui.level()]
+    const scale={light:.67,auto:.9,high:1,ultra:1.12}[ui.level()]
+    control.detail={light:.39,auto:.74,high:1.21,ultra:1.51}[ui.level()]
     stereo.width=Math.max(16,Math.round(cameras[0].viewport.z*scale))
     stereo.height=Math.max(16,Math.round(cameras[0].viewport.w*scale))
     stereo.views=pose.views.map((view,i)=>({projectionMatrix:view.projectionMatrix,
@@ -137,7 +141,7 @@ export function installTour(engine,ui){
     subtitle(pose.transform,t)
     vr.draw()
     if(check)Object.assign(stats,result,{frames:stats.frames+1,views:pose.views.length,
-      menu:vr.menu,time:t,glError:gl.getError(),width:stereo.width,height:stereo.height})
+      menu:vr.menu,source:vr.source,time:t,glError:gl.getError(),width:stereo.width,height:stereo.height})
   })
   vr.dispose=()=>{
     vr.disposed=true

@@ -7,7 +7,7 @@ const flowers="// Matching blender/web/canopy.py. No camera-facing geometry. UV 
 const paint="in vec3 P,N,albedo,local;\nin vec2 uv;\nin vec4 layer;\nout vec4 frag;\nuniform int pass;\nvec3 lamp(vec3 pos,vec3 n,vec3 color,float size){\n  vec3 v=pos-P;\n  return color*(.33+.67*sat(dot(normalize(v),n)))/(.01+size*size+dot(v,v));\n}\nvec3 interior(vec3 n){\n  vec3 c=vec3(0);\n  float night=1.-smoothstep(.065,.54,light.w);\n  if(P.x< -140.){\n    c+=lamp(vec3(-151.548,119.917,.835),n,vec3(1.,.437,.083)*.221*(1.-smoothstep(5678.,5693.,time*24.)),.07);\n    c+=lamp(vec3(-149.3,119.18,2.1),n,vec3(.67,.79,1.15)*2.2,1.51);\n  }else if(P.x< -90.)c+=lamp(vec3(-113.8,116.4,4.),n,vec3(1.,.834,.681)*5.,1.6);\n  else if(P.y>38.&&P.y<67.&&abs(P.x+.3)<5.5&&P.z<8.1){\n    c+=lamp(vec3(1.5,39.34,2.67),n,vec3(.724,.904,1.)*2.64,2.);\n    c+=lamp(vec3(-.3,48.4,2.75),n,vec3(.65,.42,.196)*2.,3.8);\n    c+=lamp(vec3(-.24,62.17,5.4),n,vec3(.43,.715,1.04)*3.1,2.5);\n  }else if(P.y>108.&&P.y<160.){\n    c+=lamp(vec3(-9.16,119.65,2.36),n,vec3(1.,.82,.595)*(.25+light.w*3.24),1.45);\n    if(night>.001){\n      float flutter=night*(1.+.045*sin(23.*time)+.025*sin(42.1*time));\n      c+=lamp(vec3(-7.533,121.065,.622),n,vec3(1.,.418,.089)*flutter*.41,.085);\n      c+=lamp(vec3(-7.62,120.31,1.32),n,vec3(1.,.518,.175)*night*.78,.78);\n      c+=lamp(vec3(-6.4,122.96,2.09),n,vec3(.55,.706,.94)*night*2.1,1.4);\n      c+=lamp(vec3(6.759,120.642,2.23),n,vec3(1.,.391,.101)*.75*flutter,.42);\n      c+=lamp(vec3(5.11,123.14,1.43),n,vec3(1.,.316,.063)*.39*flutter,.31);\n    }\n  }\n  return c;\n}\nvoid main(){\n  if(pass==2&&P.z<plane)discard;\n  int k=int(layer.z+.5);\n  if((k==1||k==19||k==4)&&discardBloom(uv))discard;\n  vec3 d=P-eye;\n  float dist=length(d);\n  d/=max(.00001,dist);\n  vec3 norm=normalize(N);\n  vec3 n=dot(d,norm)>0.?-norm:norm;\n  vec3 c=albedo;\n  float rough=layer.x;\n  if(layer.w>0.){\n    float index=layer.w-1.;\n    vec2 st=vec2(uv.x,1.-uv.y);\n    if(layer.y<0.){\n      vec3 v=P*(-layer.y);\n      vec3 w=pow(abs(n),vec3(6.));w/=max(.0001,w.x+w.y+w.z);\n      c*=w.x*texture(maps,vec3(v.y,-v.z,index)).rgb+\n         w.y*texture(maps,vec3(v.x,-v.z,index)).rgb+\n         w.z*texture(maps,vec3(v.x,-v.y,index)).rgb;\n    }else{\n      vec4 tex=texture(maps,vec3(st,index));\n      if(tex.a<.38)discard;\n      c*=tex.rgb;\n    }\n  }\n  vec2 q=local.xy+local.zz*vec2(.393,.822);\n  bool leaf=k==1||k==4||k==19;\n  if(INK){\n    vec3 field=inkSubject(c,P,n,d,layer,interior(n),shadeLight(P,n),local);\n    float airLength=pass==2?dist*sat((P.z-plane)/max(.001,P.z-eye.z)):dist;\n    frag=vec4(inkAir(field,P,airLength),inkEdge(int(layer.z+.5)));\n    return;\n  }\n  if(QICHUN){\n    if(leaf)c=colorBloom(uv,c);\n    vec3 field=springSubject(c,P,n,d,layer,interior(n),shadeLight(P,n),local);\n    float airLength=pass==2?dist*sat((P.z-plane)/max(.001,P.z-eye.z)):dist;\n    frag=vec4(springHaze(field,P,d,airLength),1.);\n    return;\n  }\n  bool skin=k==5;\n  if(k==1)c=colorBloom(uv,c)*(c.r>c.g*1.12?vec3(.97,.756,.839):vec3(.82,.84,.77));\n  if(k==19||k==4)c=colorBloom(uv,c);\n  if(k==4)c*=mix(vec3(.52,.61,.56),vec3(1.04,1.,.89),fbm(P.xy*.61))*(.61+.39*smoothstep(0.,.28,local.z));\n  if(k==3)c=mix(vec3(.017,.042,.024),vec3(.12,.161,.081),fbm(q*.089))*(.61+.8*noise2(q*.88));\n  if(k==8)c*=.71+.38*fbm(uv*72.)+.12*sin(uv.x*921.+17.*noise2(uv*33.));\n  if(k==9){\n    float wet=1.-smoothstep(.014,.22,P.z+.064*(noise2(q*.86)-.41));\n    if(abs(P.x)<14.&&P.y<47.||P.x< -11.&&P.y>84.&&P.y<110.){c*=1.-.27*wet;rough=mix(rough,.29,wet);}\n  }\n  if(k==16)c*=.66+.53*fbm(q*3.1)+.14*noise2(q*231.);\n  if(k==17||k==18||k==10)c*=.72+.48*noise2(q*vec2(236.,47.));\n  if(k==26)c*=.65+.54*fbm(q*1.04);\n  if(k==20||k==21){\n    float foam=noise2(P.xz*31.+vec2(0.,time*3.8));\n    c=mix(vec3(.049,.123,.11),vec3(.396,.539,.476),k==21?1.:foam*.66);\n  }\n  float nd=dot(n,sun.xyz),nv=sat(-dot(n,d));\n  bool flower=k==1&&c.r>c.g*1.12;\n  float diffuse=leaf?.072+.69*sat(nd)+(flower?.62:.45)*sat(-nd):skin?sat((nd+.31)/1.31):sat(nd);\n  float vis=shadeLight(P,n);\n  if(flower)c*=mix(vec3(1.12,.98,.98),vec3(.88,.78,.81),smoothstep(.25,.88,vis));\n  vec2 shadowXY=P.xy-P.z*sun.xy/max(.43,sun.z)+vec2(-.48,.253)*time;\n  float passing=smoothstep(.54,.72,fbm(shadowXY*.043));\n  vec3 direct=light.rgb*sun.w*.3183*vis*mix(1.,1.33-.46*passing,smoothstep(.35,.64,light.w));\n  vec3 indirect=mix(vec3(.237,.196,.144),vec3(.67,.789,.941),.5+.5*n.z)*light.w;\n  indirect*=leaf?.85:mix(.72,1.,vis);\n  if(k==19||k==3)indirect*=.71;\n  if(skin){\n    vec3 key=P.y<118.?vec3(.59,.67,.48):vec3(-.68,-.56,.51);\n    indirect+=(vec3(.132,.083,.055)+vec3(.381,.301,.241)*sat(dot(n,key)))*light.w;\n    if(P.y>118.&&P.x> -13.)indirect+=vec3(.18,.214,.28)*light.w*sat(dot(n,normalize(vec3(-5.96,122.62,2.12)-P)));\n  }\n  if(P.y>38.&&P.y<66.&&abs(P.x)<6.&&P.z<8.)indirect*=.39;\n  if(P.y>86.&&P.x> -48.&&P.z<5.){\n    float side=sat(dot(n,normalize(vec3(.43,-.86,.32))));\n    float shore=1.-smoothstep(4.,7.3,length(P.xy-vec2(-25.73,97.8)));\n    indirect+=(vec3(.239,.321,.478)*light.w+vec3(.51,.46,.351)*side*sun.w*.126)*shore;\n    indirect+=vec3(.162,.135,.097)*light.w*(.33+.67*side)*smoothstep(106.,111.,P.y);\n  }\n  vec3 result=c*(indirect+direct*diffuse+interior(n));\n  float spec=pow(sat(dot(n,normalize(sun.xyz-d))),mix(243.,12.,rough));\n  result+=direct*spec*(leaf?.014:.013+.108*sq(1.-rough));\n  if(k==6||k==25||k==23||k==26){\n    float scale=k==25?1.21:k==23?.63:k==26?.23:.8;\n    result+=scale*light.w*vec3(.82,.91,1.)*pow(sat(dot(n,normalize(vec3(-.45,-.6,.74)-d))),k==25?221.:95.);\n  }\n  if(k==8||k==10||k==18||skin)result+=vec3(.86,.91,1.)*light.w*.046*pow(1.-nv,3.);\n  if(k==27||k==22)result=mix(vec3(.26,.41,.4)*light.w,sky(reflect(d,n)),.2+.8*sq(1.-nv))+direct*spec*.6;\n  if(k==14)result+=c*(.02+.91*(1.-smoothstep(.11,.56,light.w)))*layer.y;\n  else if(k==15)result+=c*(.89+.15*sin(23.*time))*max(2.,layer.y);\n  else result+=c*max(0.,layer.y);\n  if(RAIN)result=stormCoat(result,P,d,n,k,vis);\n  float airDist=pass==2?dist*sat((P.z-plane)/max(.001,P.z-eye.z)):dist;\n  frag=vec4(haze(result,P,d,airDist),1.);\n}\n";
 const water="in vec3 P;\nout vec4 frag;\nuniform sampler2D reflection,baseMap,underneath;\nuniform vec4 boat,taps[10];\nvoid main(){\n  vec3 d=normalize(P-eye);\n  vec2 uv=gl_FragCoord.xy/resolution;\n  vec3 flow=currentAt(P,boat);\n  vec2 slope=flow.xy;\n  float foam=flow.z;\n  for(int i=0;i<10;i++){\n    vec4 tap=taps[i];if(tap.z<=0.)continue;\n    vec2 r=P.xy-tap.xy;\n    float dist=length(r),dt=tap.w;\n    float ring=dist-.63*dt+.018*(noise2(P.xy*9.-dt*.08)-.5);\n    float a=tap.z*(1.-smoothstep(.57,1.63,dt));\n    float h=.31*cos(61.*ring)*exp(-sq(ring/(.058+.088*dt)));\n    slope+=r/max(.006,dist)*a*h/(1.+2.23*dt);\n    foam+=a*noise2(P.xy*113.+dt*4.)*exp(-14.*abs(dist-.028)-5.82*dt);\n  }\n\n  if(RAIN)slope+=rainRipples(P.xy,length(eye-P));\n  vec3 n=normalize(vec3(-slope,1.));\n  float angle=sat(dot(-d,n));\n  float F=.022+.978*pow(1.-angle,5.);\n  vec2 delta=vec2(-slope.x,slope.y)*vec2(.19,.36);\n  vec3 refl=texture(reflection,clamp(uv+delta,.001,.999)).rgb;\n  vec2 refr=clamp(uv-delta*.39,.001,.999);\n  float here=distanceZ(gl_FragCoord.z),back=distanceZ(texture(underneath,refr).r);\n  if(back<here){refr=uv;back=distanceZ(texture(underneath,uv).r);}\n  float depth=clamp((back-here)*max(.37,angle),0.,4.);\n  vec3 stone=texture(baseMap,refr).rgb;\n  float shade=shadeLight(P,n);\n  vec3 rgb=studioWater(P,d,n,stone,refl,depth,angle,F,shade,foam);\n  frag=vec4(haze(rgb,P,d,length(eye-P)),INK?.36:1.);\n}\n";
 const finish="uniform sampler2D plate,zmap;\nuniform vec4 lens;\nuniform mat4 inv;\nin vec2 st;\nout vec4 frag;\nfloat lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nvoid main(){\n  float z=distanceZ(texture(zmap,st).r);\n  vec4 src=texture(plate,st);\n  vec3 c=src.rgb;\n  float size=sq(.001*lens.x)/max(.01,lens.z*(lens.y-.001*lens.x))*abs(1.-lens.y/z)*resolution.x/.072;\n  float radius=clamp(.683+.72*size,.76,9.);\n  if(INK)radius=clamp(.7+.46*size+.54*(1.-src.a),.77,4.);\n  float weight=1.,ao=0.,edge=0.;\n  float zone=clamp(.12*z,.008,.25);\n  for(int k=0;k<12;k++){\n    float a=float(k)*2.39996;\n    vec2 v=vec2(cos(a),sin(a))*sqrt(float(k+1)/12.)/resolution;\n    vec2 u=st+v*radius;\n    float z1=distanceZ(texture(zmap,u).r);\n    if(INK){\n      float farther=distanceZ(texture(zmap,st+v*clamp(.00076*resolution.x,1.08,2.6)).r);\n      edge+=smoothstep(.028,.154,(farther-z)/z);\n    }\n    float w=1.-.91*smoothstep(.02,.14,abs(z-z1)/z);\n    c+=texture(plate,u).rgb*w;weight+=w;\n    float dd=z-distanceZ(texture(zmap,st+v*10.).r);\n    ao+=smoothstep(zone*.06,zone*.36,dd)*(1.-smoothstep(zone,zone*3.,dd));\n  }\n  if(INK){frag=vec4(inkPrint(c/weight,vec2(st.x,1.-st.y)*resolution,ao,edge,z,src.a,size*1920./resolution.x),1.);return;}\n  vec3 result=c/weight;\n  if(RAIN && weather.x>.008){\n    vec4 pos=inv*vec4(st*2.-1.,.7,1.);\n    vec4 axis=inv*vec4(0.,0.,.7,1.);\n    vec3 ray=normalize(pos.xyz/pos.w-eye);\n    vec3 front=normalize(axis.xyz/axis.w-eye);\n    result=showers(result,ray,z/max(.1,dot(front,ray)),lens,resolution.x);\n  }\n  frag=vec4(studioGrade(result,dot(st-.5,st-.5),lens.w,ao),1.);\n}\n";
-const header='#version 300 es\nprecision highp float;\nprecision highp int;\n';
+const header='#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n';
 const screen='out vec2 st;void main(){st=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(2.*st-1.,1.,1.);}';
 const sky='in vec2 st;out vec4 frag;uniform mat4 inv;void main(){vec4 pos=inv*vec4(st*2.-1.,.7,1.);frag=vec4(sky(normalize(pos.xyz/pos.w-eye)),1.);}';
 const shadow='in vec2 uv;in vec4 layer;void main(){if((abs(layer.z-1.)<.4||abs(layer.z-4.)<.4||abs(layer.z-19.)<.4)&&discardBloom(uv))discard;if(abs(layer.z-6.)<.4&&layer.w>.5&&texture(maps,vec3(uv.x,1.-uv.y,layer.w-1.)).a<.38)discard;}';
@@ -56,7 +56,27 @@ export async function startGL(canvas,source,progress){
   if(!g)throw Error('浏览器尚未启用 WebGL 2');
   const hdr=!!g.getExtension('EXT_color_buffer_float');
   const lit=program(g,vert,paint),sun=program(g,vert,shadow),river=program(g,vert,water);
-  const grade=program(g,screen,finish),dome=program(g,screen,sky);
+  const cinema=program(g,screen,finish),dome=program(g,screen,sky);
+  // Copy colour and depth together. Depth blits on PICO can lose the
+  // river in just one eye even when both framebuffers are complete.
+  const copy=program(g,screen,`uniform highp sampler2D plate,zmap;
+    out vec4 frag;
+    void main(){
+      ivec2 pixel=ivec2(gl_FragCoord.xy);
+      frag=texelFetch(plate,pixel,0);
+      gl_FragDepth=texelFetch(zmap,pixel,0).r;
+    }`);
+  // In VR the viewer chooses where to focus. Avoid the film's simulated
+  // lens blur and its 12-tap depth filter. Ink and rain need their own pass.
+  const sharp=['ink','rain'].includes(canvas.dataset.style)?null:program(g,screen,`
+    uniform sampler2D plate;
+    uniform vec4 lens;
+    in vec2 st;
+    out vec4 frag;
+    void main(){
+      vec3 c=texture(plate,st).rgb;
+      frag=vec4(studioGrade(c,dot(st-.5,st-.5),lens.w,0.),1.);
+    }`);
   const atlas=await loadMaps(g,source.textures);
   progress(.91,'textures');
   const world=new World(g,source);
@@ -135,10 +155,12 @@ export async function startGL(canvas,source,progress){
     if(overWater)drawBackground(mirror,2);
     drawBackground(base,0);
     if(overWater){
-      g.bindFramebuffer(g.READ_FRAMEBUFFER,base.fb);
-      g.bindFramebuffer(g.DRAW_FRAMEBUFFER,wet.fb);
-      g.blitFramebuffer(0,0,w,h,0,0,w,h,g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT,g.NEAREST);
-      g.bindFramebuffer(g.FRAMEBUFFER,wet.fb);
+      set(wet);
+      g.useProgram(copy.id);
+      bind(0,base.color,copy.plate);bind(1,base.depth,copy.zmap);
+      g.depthFunc(g.ALWAYS);
+      g.drawArrays(g.TRIANGLES,0,3);
+      g.depthFunc(g.LEQUAL);
       use(river,0);
       bind(4,mirror.color,river.reflection);bind(5,base.color,river.baseMap);bind(6,base.depth,river.underneath);
       g.uniform4fv(river.boat,v,28,4);
@@ -149,6 +171,7 @@ export async function startGL(canvas,source,progress){
       g.bindFramebuffer(g.FRAMEBUFFER,xr.framebuffer);
       g.viewport(viewport.x,viewport.y,viewport.z,viewport.w);
     }else set(null);
+    const grade=xr&&sharp?sharp:cinema;
     g.disable(g.DEPTH_TEST);use(grade,0);
     const result=overWater?wet:base;
     bind(4,result.color,grade.plate);bind(5,result.depth,grade.zmap);

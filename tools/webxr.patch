@@ -1,10 +1,12 @@
 --- a/main.js
 +++ b/main.js
-@@ -1,2 +1,4 @@
-+import {installTour} from '../stereo.mjs';
+@@ -1,3 +1,5 @@
+-import {startGL} from './device.js';
++import {installTour} from '../stereo.mjs?v=3';
 +let tour;
- import {startGL} from './device.js';
++import {startGL} from './device.js?v=3';
  import {startGPU} from './native.js';
+ import {loadWorld} from './load.js';
 @@ -183,4 +185,5 @@
  document.addEventListener('visibilitychange',()=>{last=0;dirty=true});
  function draw(now){
@@ -54,32 +56,49 @@
      if(!native&&!canvas.getContext('webgl2',{powerPreference:'high-performance',antialias:false,alpha:false})){
 --- a/device.js
 +++ b/device.js
-@@ -96,11 +96,11 @@
-     g.enable(g.DEPTH_TEST);use(lit,pass);world.draw(lit,pass);
-   }
+@@ -10 +10 @@
+-const header='#version 300 es\nprecision highp float;\nprecision highp int;\n';
++const header='#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n';
+@@ -59 +59,21 @@
+-  const grade=program(g,screen,finish),dome=program(g,screen,sky);
++  const cinema=program(g,screen,finish),dome=program(g,screen,sky);
++  // Copy colour and depth together. Depth blits on PICO can lose the
++  // river in just one eye even when both framebuffers are complete.
++  const copy=program(g,screen,`uniform highp sampler2D plate,zmap;
++    out vec4 frag;
++    void main(){
++      ivec2 pixel=ivec2(gl_FragCoord.xy);
++      frag=texelFetch(plate,pixel,0);
++      gl_FragDepth=texelFetch(zmap,pixel,0).r;
++    }`);
++  // In VR the viewer chooses where to focus. Avoid the film's simulated
++  // lens blur and its 12-tap depth filter. Ink and rain need their own pass.
++  const sharp=['ink','rain'].includes(canvas.dataset.style)?null:program(g,screen,`
++    uniform sampler2D plate;
++    uniform vec4 lens;
++    in vec2 st;
++    out vec4 frag;
++    void main(){
++      vec3 c=texture(plate,st).rgb;
++      frag=vec4(studioGrade(c,dot(st-.5,st-.5),lens.w,0.),1.);
++    }`);
+@@ -98 +118 @@
 -  function frame(seconds,control,widthLimit=1600){
 +  function frame(seconds,control,widthLimit=1600,xr=null){
-     const cssW=canvas.clientWidth,cssH=canvas.clientHeight;
-     const aspect=cssW/cssH;
-     const dpr=Math.min(window.devicePixelRatio||1,widthLimit/Math.max(cssW,cssH));
+@@ -102 +122 @@
 -    const w=Math.max(16,Math.round(cssW*dpr)),h=Math.max(16,Math.round(cssH*dpr));
 +    const w=xr?.width??Math.max(16,Math.round(cssW*dpr)),h=xr?.height??Math.max(16,Math.round(cssH*dpr));
-     if(!base||w!==base.w||h!==base.h){
+@@ -104 +124 @@
 -      canvas.width=w;canvas.height=h;
 +      if(!xr){canvas.width=w;canvas.height=h;}
-       if(base){base.free();wet.free();mirror.free()}
-       base=target(g,w,h,false,hdr);
-@@ -109,7 +109,28 @@
-     }
-     world.update(seconds,aspect,control);
+@@ -110,0 +131,6 @@
 +    g.disable(g.CULL_FACE);g.disable(g.BLEND);g.disable(g.SCISSOR_TEST);
 +    g.depthMask(true);g.colorMask(true,true,true,true);
 +    // Canvas UI uploads flip their source vertically. Never flip the rows of instance matrices.
 +    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
 +    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
 +    g.bindVertexArray(null);
-     const {v,overWater}=world;
-     g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);
+@@ -113 +139,16 @@
 -    set(shade);use(sun,1);world.draw(sun,1);
 +    // Head motion does not change the authored sun or animation at a paused time.
 +    if(!xr || xr.shadowTime!==seconds || xr.shadowDetail!==control.detail){
@@ -97,25 +116,27 @@
 +  }
 +  function drawEye(w,h,xr,viewport){
 +    const {v,overWater}=world;
-     if(overWater)drawBackground(mirror,2);
-     drawBackground(base,0);
-@@ -125,5 +146,9 @@
-       world.draw(river,0,true);
-     }
+@@ -117,4 +158,6 @@
+-      g.bindFramebuffer(g.READ_FRAMEBUFFER,base.fb);
+-      g.bindFramebuffer(g.DRAW_FRAMEBUFFER,wet.fb);
+-      g.blitFramebuffer(0,0,w,h,0,0,w,h,g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT,g.NEAREST);
+-      g.bindFramebuffer(g.FRAMEBUFFER,wet.fb);
++      set(wet);
++      g.useProgram(copy.id);
++      bind(0,base.color,copy.plate);bind(1,base.depth,copy.zmap);
++      g.depthFunc(g.ALWAYS);
++      g.drawArrays(g.TRIANGLES,0,3);
++      g.depthFunc(g.LEQUAL);
+@@ -127 +170,6 @@
 -    set(null);g.disable(g.DEPTH_TEST);use(grade,0);
 +    if(xr){
 +      g.bindFramebuffer(g.FRAMEBUFFER,xr.framebuffer);
 +      g.viewport(viewport.x,viewport.y,viewport.z,viewport.w);
 +    }else set(null);
++    const grade=xr&&sharp?sharp:cinema;
 +    g.disable(g.DEPTH_TEST);use(grade,0);
-     const result=overWater?wet:base;
-     bind(4,result.color,grade.plate);bind(5,result.depth,grade.zmap);
-@@ -131,5 +156,4 @@
-     g.uniform4f(grade.lens,v[3],world.focus,v[11],v[15]);
-     g.drawArrays(g.TRIANGLES,0,3);
+@@ -133 +180,0 @@
 -    return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
-   }
-   progress(1,'done');
 --- a/index.html
 +++ b/index.html
 @@ -12,12 +12,12 @@
@@ -138,6 +159,6 @@
  <script src="chapters.js?v=13"></script>
  <script src="ink.js?v=13"></script>
 -<script src="runtime/wuling.js?v=13"></script>
-+<script type="module" src="./main.js"></script>
++<script type="module" src="./main.js?v=3"></script>
  </body>
  </html>
