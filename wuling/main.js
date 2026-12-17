@@ -261,8 +261,8 @@ function title(){
   document.title='桃花源记 · '+label;
   document.body.dataset.style=style;
   $('#brand').textContent=label;
-  const home='../light.html';
-  $('#back').href=$('.loader-back').href=home+'?style='+style;
+  $('#retry').href=location.href;
+  $('#retry').textContent='重新加载　→';
   if(location.protocol==='file:'){
     $('#retry').href='../index.html';
     $('#retry').textContent='返回版本总览';

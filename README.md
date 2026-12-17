@@ -1,20 +1,7 @@
 # 桃花源记 · PicoPako
 
-[进入体验](https://picopako.github.io/taohuayuan/)　·　[操作与构建](全空间版.md)　·　[三景轻量版](https://picopako.github.io/taohuayuan/light.html)
+[进入体验](https://picopako.github.io/taohuayuan/)　·　[操作与构建](全空间版.md)
 
 陶渊明原作，李立宏朗读，宝玉（Jim Liu）制作[实时三维原版](https://github.com/JimLiu/taohuayuan)，PicoPako 适配 WebXR。默认版本保留写实、动画、水墨、听雨四种画面，沿用原作的三维场景、动作、朗读和书法字幕。选好画面后点「进入全空间」，右捏播放或暂停，左捏下一段。翻掌或对准右下角的桃花玉坠 1 秒打开控制面。拿起手柄后，用扳机打开菜单和确认，放下后恢复注视与手势。
 
-## 三景轻量版
-
-陶渊明古文的独立 WebXR 改编。沿武陵桃溪、山口和村庄三处定点观景；景物是真的三维体块，固定在世界里，不跟随视线转动。河流、桃树山石、村舍、田垄、落花均为这个版本新写的程序化内容。配乐和朗读均未沿用，正常运行不向外站取资源。
-
-感谢宝玉 Jim Liu 的[同题网页](https://github.com/JimLiu/taohuayuan)带来的网页创作启发。轻量版未复制或分发其源码、模型、贴图、录音、字幕、镜头或视频。古文来自陶渊明[《桃花源记》](https://zh.wikisource.org/wiki/桃花源記)，英文句子为本项目新译；所用 [Three.js](https://github.com/mrdoob/three.js) MIT 许可随包见 [vendor/LICENSE-three.txt](vendor/LICENSE-three.txt)。
-
-### 使用
-
-- 支持 WebGL 2 的浏览器里可切换中英文、点上一景或下一景，拖动环顾；双击回正。
-- PICO 浏览器中使用 HTTPS，选「进入全空间」。菜单默认隐藏，手掌朝上保持 **1 秒**，掌旁圆环显示进度。菜单出现后，若浏览器提供连续系统指向就用它，否则用头部对准按钮停留 **1 秒**，真正命中的按钮会亮起，并显示 1 秒的进度条。菜单打开时，正前方有一个轻微呼吸的桃花准星，跟随头部正前方，不会吸附按钮。若系统指向与头部准星不同，以亮起按钮为准。这两条路都不是原始眼动接口。指向离开菜单 **1 秒**便隐藏。
-- 可选「退出全空间」。拿起手柄后，按扳机打开菜单，指向并再次按扳机确认，放下后恢复注视与手势。切景淡入淡出，没有强制连续位移和转头。
-- 若头显声明支持，申请 90 Hz。Chromium 的模拟双眼测试检查准星在双眼渲染、只在菜单打开时出现，以及系统和头部各自瞄准不同按钮时的行为。没有在 PICO 真机验证手势、眼动、舒适度或 90 fps。
-
-轻量版入口为 light.html，支持 /taohuayuan/ 子路径。普通浏览器可通过本地 HTTP 测试；头显请使用 HTTPS。没有构建依赖或在线 CDN。
+[Three.js](https://github.com/mrdoob/three.js) · [MIT](vendor/LICENSE-three.txt)
