@@ -8,8 +8,8 @@ const $=q=>document.querySelector(q);
 const audio=$('#sound'),bar=$('#time'),toc=$('#chapters'),prefs=$('#preferences');
 let canvas=$('#world');
 const url=new URLSearchParams(location.search);
-const editions={real:'武陵春',petal:'绮春',ink:'墨渡',rain:'听雨'};
-const mixes={real:'reading',ink:'reading',petal:'petal',rain:'rain'};
+const editions={real:'武陵春',ink:'墨渡',rain:'听雨'};
+const mixes={real:'reading',ink:'reading',rain:'rain'};
 async function soundAt(edition,time){
   const track='runtime/'+mixes[edition]+'.m4a?v=13';
   if(audio.getAttribute('src')===track&&audio.readyState>=1)return;
@@ -26,7 +26,7 @@ async function soundAt(edition,time){
   });
 }
 const choices=[...document.querySelectorAll('[data-look]')];
-let style=choices.some(el=>el.dataset.look===url.get('style')&&!el.hidden)?url.get('style'):'real';
+let style=choices.some(el=>el.dataset.look===url.get('style')&&!el.hidden)?url.get('style'):'ink';
 const inkCanvas=$('#ink'), ink=window.WulingInk(inkCanvas);
 const focus=()=>({x:0,y:0,yaw:0,pitch:0,zoom:1});
 const pad=n=>String(n).padStart(2,'0');

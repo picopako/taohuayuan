@@ -67,13 +67,11 @@ async function unpack(part,folder,dest,signal){
   if(cursor!==dest.length)throw Error('三维数据不完整 · '+name);
 }
 
-// Reuse the last loaded real-world book across lens changes. The alternate
-// animated cast is a different set of meshes. Keep at most one book and
-// release the CPU geometry on compact or memory-constrained devices.
+// All three styles share one book. Retain it only on larger devices.
 let recent;
 export async function loadWorld(folder,progress,style='real') {
   if(!window.DecompressionStream)throw Error('浏览器不支持本地解压');
-  const key=folder+(style==='petal'?'/spring.js':'/manifest.js');
+  const key=folder+'/manifest.js';
   if(recent?.key===key){
     progress(1,'ready');
     return {...recent.scene,style};
@@ -129,7 +127,7 @@ export async function loadWorld(folder,progress,style='real') {
     controller.abort();
     throw e;
   }
-  if(style!=='petal'&&matchMedia('(pointer:fine)').matches&&
+  if(matchMedia('(pointer:fine)').matches&&
     (navigator.deviceMemory??8)>=8&&total<512*1024*1024)recent={key,scene};
   return scene;
 }

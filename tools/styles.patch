@@ -1,0 +1,98 @@
+diff --git a/index.html b/index.html
+index 2b2aabc..244e2b0 100644
+--- a/index.html
++++ b/index.html
+@@ -6,10 +6,10 @@
+ <meta name="theme-color" content="#0c1713">
+ <title>桃花源记 · 实时三维</title>
+ <link rel="icon" href="data:,">
+-<link rel="stylesheet" href="runtime/live.css?v=13">
++<link rel="stylesheet" href="runtime/live.css?v=14">
+ </head>
+ <body data-folder="scene">
+-<canvas id="world" aria-label="武陵春三维场景，拖动环顾，滚轮推拉" tabindex="0"></canvas>
++<canvas id="world" aria-label="墨渡三维场景，拖动环顾，滚轮推拉" tabindex="0"></canvas>
+ <audio preload="metadata" id="sound"></audio>
+ <div id="loader"><a class="loader-back" href="../../">‹　返回体验馆</a><div>
+   <b>桃花源记</b>
+@@ -19,12 +19,11 @@
+ </div></div>
+ <header class="hud">
+   <div><a href="../../" id="back">‹　返回体验馆</a><a href="https://github.com/JimLiu/taohuayuan" target="_blank" rel="noopener">宝玉原作 ↗</a></div>
+-  <div class="edition-group"><span id="brand">武陵春　·　实时 3D</span>
++  <div class="edition-group"><span id="brand">墨渡　·　实时 3D</span>
+     <div class="editions" aria-label="画面风格" role="group">
+-      <button data-look="real" aria-pressed="true" title="武陵春 · 写实">写实</button>
+-      <button data-look="petal" aria-pressed="false" title="绮春 · 动画">动画</button>
+-      <button data-look="ink" aria-pressed="false" title="墨渡 · C++ 水墨">水墨<span> C++</span></button>
++      <button data-look="ink" aria-pressed="true" title="墨渡 · C++ 水墨">水墨<span> C++</span></button>
+       <button data-look="rain" aria-pressed="false" title="听雨 · 雨光与余晖">听雨</button>
++      <button data-look="real" aria-pressed="false" title="武陵春 · 写实">写实</button>
+     </div>
+   </div>
+   <div><button id="quality" aria-haspopup="dialog">画质 · 自动</button><button id="toc" aria-haspopup="dialog">篇目</button></div>
+diff --git a/load.js b/load.js
+index bdac9e2..a56894c 100644
+--- a/load.js
++++ b/load.js
+@@ -67,13 +67,11 @@ async function unpack(part,folder,dest,signal){
+   if(cursor!==dest.length)throw Error('三维数据不完整 · '+name);
+ }
+
+-// Reuse the last loaded real-world book across lens changes. The alternate
+-// animated cast is a different set of meshes. Keep at most one book and
+-// release the CPU geometry on compact or memory-constrained devices.
++// All three styles share one book. Retain it only on larger devices.
+ let recent;
+ export async function loadWorld(folder,progress,style='real') {
+   if(!window.DecompressionStream)throw Error('浏览器不支持本地解压');
+-  const key=folder+(style==='petal'?'/spring.js':'/manifest.js');
++  const key=folder+'/manifest.js';
+   if(recent?.key===key){
+     progress(1,'ready');
+     return {...recent.scene,style};
+@@ -129,7 +127,7 @@ export async function loadWorld(folder,progress,style='real') {
+     controller.abort();
+     throw e;
+   }
+-  if(style!=='petal'&&matchMedia('(pointer:fine)').matches&&
++  if(matchMedia('(pointer:fine)').matches&&
+     (navigator.deviceMemory??8)>=8&&total<512*1024*1024)recent={key,scene};
+   return scene;
+ }
+diff --git a/main.js b/main.js
+index c1e0467..dfbb5bc 100644
+--- a/main.js
++++ b/main.js
+@@ -8,8 +8,8 @@ const $=q=>document.querySelector(q);
+ const audio=$('#sound'),bar=$('#time'),toc=$('#chapters'),prefs=$('#preferences');
+ let canvas=$('#world');
+ const url=new URLSearchParams(location.search);
+-const editions={real:'武陵春',petal:'绮春',ink:'墨渡',rain:'听雨'};
+-const mixes={real:'reading',ink:'reading',petal:'petal',rain:'rain'};
++const editions={real:'武陵春',ink:'墨渡',rain:'听雨'};
++const mixes={real:'reading',ink:'reading',rain:'rain'};
+ async function soundAt(edition,time){
+   const track='runtime/'+mixes[edition]+'.m4a?v=13';
+   if(audio.getAttribute('src')===track&&audio.readyState>=1)return;
+@@ -26,7 +26,7 @@ async function soundAt(edition,time){
+   });
+ }
+ const choices=[...document.querySelectorAll('[data-look]')];
+-let style=choices.some(el=>el.dataset.look===url.get('style')&&!el.hidden)?url.get('style'):'real';
++let style=choices.some(el=>el.dataset.look===url.get('style')&&!el.hidden)?url.get('style'):'ink';
+ const inkCanvas=$('#ink'), ink=window.WulingInk(inkCanvas);
+ const focus=()=>({x:0,y:0,yaw:0,pitch:0,zoom:1});
+ const pad=n=>String(n).padStart(2,'0');
+diff --git a/runtime/live.css b/runtime/live.css
+index 43d2b73..e5c099b 100644
+--- a/runtime/live.css
++++ b/runtime/live.css
+@@ -88,7 +88,6 @@ dialog .guide{font-size:15px;line-height:1.9;margin:.6em 0;color:#4c5a4c}
+ .editions button:hover:not([aria-pressed=true]){background:#ffffff13}
+ @media(max-width:810px){.editions button{font-size:14px;padding:5px 12px}}
+ @media(max-width:440px){.editions button{padding:5px 10px}}
+-body[data-style=petal] #loader{background-image:linear-gradient(90deg,#321a19c9,#40222079),url(petal.jpg)}
+ body[data-style=ink] #loader{background-image:linear-gradient(90deg,#182926d9,#10232088),url(modu.jpg)}
+ @media(max-width:910px){#brand{display:none}}
+ @media(max-width:690px){

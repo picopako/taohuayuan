@@ -2,9 +2,9 @@ import * as T from './vendor/three.module.js'
 import {installXR} from './pico.mjs?v=4'
 
 const up=new T.Vector3(0,0,1)
-const headline={real:'武陵春',petal:'绮春',ink:'墨渡',rain:'听雨'}
+const headline={real:'武陵春',ink:'墨渡',rain:'听雨'}
 const themes={
-  real:['#162d27','#f5ac9c','#fff1d9'], petal:['#45212a','#ffae9d','#fff5df'],
+  real:['#162d27','#f5ac9c','#fff1d9'],
   ink:['#233633','#c0cdaf','#fbf6e3'], rain:['#122833','#f2bb80','#ebf7f6']
 }
 
@@ -65,7 +65,7 @@ export function installTour(engine,ui){
     const next=Math.max(0,Math.min(ui.sections.length-1,i+delta))
     ui.seek(ui.sections[next][0])
   }
-  const useMobile=()=>['light','auto'].includes(ui.level())&&['real','petal'].includes(ui.style)
+  const useMobile=()=>['light','auto'].includes(ui.level())&&ui.style==='real'
   const vr=installXR(T,renderer,scene,base,{
     title:headline[ui.style]+' · 桃花源记|Peach Blossom Spring',
     colors:themes[ui.style], sides:10, resolution:()=>useMobile()?(ui.level()==='light' ? .43 : .49):.72,

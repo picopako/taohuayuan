@@ -90,7 +90,6 @@ export function mobileRenderer(g,world,program,vert,screen,paint,bind,use,target
     uniform float exposure;
     vec3 grade(vec3 c){
       vec3 v=max(c*exposure,vec3(.0));
-      if(QICHUN)return studioGrade(c,0.,log2(exposure),0.);
       return sqrt(clamp(v*(1.65*v+.039)/(v*(1.74*v+.69)+.132),0.,1.));
     }
   `

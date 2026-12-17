@@ -88,7 +88,6 @@ dialog .guide{font-size:15px;line-height:1.9;margin:.6em 0;color:#4c5a4c}
 .editions button:hover:not([aria-pressed=true]){background:#ffffff13}
 @media(max-width:810px){.editions button{font-size:14px;padding:5px 12px}}
 @media(max-width:440px){.editions button{padding:5px 10px}}
-body[data-style=petal] #loader{background-image:linear-gradient(90deg,#321a19c9,#40222079),url(petal.jpg)}
 body[data-style=ink] #loader{background-image:linear-gradient(90deg,#182926d9,#10232088),url(modu.jpg)}
 @media(max-width:910px){#brand{display:none}}
 @media(max-width:690px){
