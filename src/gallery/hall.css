@@ -123,6 +123,12 @@ svg, img { display: block; }
 #enter:hover { background: #fff6e2; }
 #enter svg { width: 1.44em; transition: transform .25s; }
 #enter:hover svg { transform: translateX(4px); }
+#resume {
+  margin-top: 1.1em; padding: .3em 0; font-size: clamp(14px, 1.07vw, 19px); letter-spacing: .09em;
+  border-bottom: 1px solid #f4d7a180; transition: color .2s;
+}
+#resume[hidden] { display: none; }
+#resume:hover { color: var(--gold); }
 .voice { font-size: clamp(14px, 1.07vw, 19px); display: flex; align-items: center; gap: .8em; letter-spacing: .09em; }
 .voice svg { width: 1.35em; color: var(--gold); }
 .voice time { font-family: Georgia, serif; font-size: 1.07em; letter-spacing: .07em; }

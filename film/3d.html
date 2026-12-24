@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0c1713">
 <title>桃花源记 · 实时三维</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="runtime/live.css?v=13">
+<link rel="stylesheet" href="runtime/live.css?v=14">
 </head>
 <body data-folder="scene">
 <canvas id="world" aria-label="武陵春三维场景，拖动环顾，滚轮推拉" tabindex="0"></canvas>
@@ -27,7 +27,7 @@
       <button data-look="rain" aria-pressed="false" title="听雨 · 雨光与余晖">听雨</button>
     </div>
   </div>
-  <div><button id="quality" aria-haspopup="dialog">画质 · 自动</button><button id="toc" aria-haspopup="dialog">篇目</button></div>
+  <div><button id="quality" aria-haspopup="dialog">画质 · 自动</button><button id="photo" aria-label="拍照" title="存下这一幕 (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.4"/></svg></button><button id="toc" aria-haspopup="dialog">篇目</button></div>
 </header>
 <canvas id="ink" aria-hidden="true"></canvas>
 <span id="captions" role="status" class="sr"></span>
@@ -35,6 +35,7 @@
   <p id="hint">拖动环顾　·　滚轮推拉　·　双击回正</p>
   <div class="options">
     <button id="go">从头朗读</button>
+    <button id="resume" hidden></button>
     <span id="stamp"></span>
     <div class="shots" aria-label="精彩片段">
       <button data-t="9.4">鱼跃</button><button data-t="28.56">落英</button>
@@ -48,9 +49,10 @@
     <button id="audio" title="开关声音 (M)" aria-pressed="false">静音</button>
     <button id="full" aria-label="全屏" title="全屏 (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 10V4H10M14 4H20V10M20 14V20H14M10 20H4V14"/></svg></button>
   </div>
-  <div id="ruler"><input type="range" min="0" max="248" step=".01" value="0" aria-label="故事进度" id="time"></div>
+  <div id="ruler"><div id="marks" aria-hidden="true"></div><span id="tip" aria-hidden="true" hidden></span><input type="range" min="0" max="248" step=".01" value="0" aria-label="故事进度" id="time"></div>
 </footer>
-<dialog id="chapters" aria-label="篇目"><div><strong>循文入境</strong><button id="close" class="close" aria-label="关闭篇目">×</button></div><nav></nav></dialog>
+<p id="note" role="status" hidden></p>
+<dialog id="chapters" aria-label="篇目"><div><strong>循文入境</strong><span id="heard"></span><button id="close" class="close" aria-label="关闭篇目">×</button></div><nav></nav></dialog>
 <dialog id="preferences" aria-label="实时画质">
   <div><strong>实时画质</strong><button class="close" aria-label="关闭画质">×</button></div>
   <p id="engine"></p>
@@ -61,11 +63,11 @@
     <button data-level="ultra"><b>精细</b>近看人物与器物</button>
   </section>
   <h2>移动视角</h2>
-  <p class="guide">拖动旋转，滚轮推拉。按住 Shift 拖动可平移。触屏可双指缩放和平移。双击或按 R 回正。</p>
-  <p class="guide">空格暂停，左右键跳转五秒，H 隐藏控件。切镜时回到导演视角。</p>
+  <p class="guide">拖动旋转，滚轮推拉。按住 Shift 拖动或长按 W A S D 可平移。触屏可双指缩放和平移。双击或按 R 回正。</p>
+  <p class="guide">空格暂停，左右键跳转五秒，[ 与 ] 换上下篇目。P 存下画面，C 字幕，M 静音，H 隐藏控件，? 打开本页。切镜时回到导演视角。</p>
 </dialog>
-<script src="chapters.js?v=13"></script>
-<script src="ink.js?v=13"></script>
-<script src="runtime/wuling.js?v=13"></script>
+<script src="chapters.js?v=14"></script>
+<script src="ink.js?v=14"></script>
+<script src="runtime/wuling.js?v=14"></script>
 </body>
 </html>

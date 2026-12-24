@@ -8,7 +8,7 @@
     "film": "npm run build && node blender/web/serve.mjs",
     "build:live": "node blender/web/build.mjs",
     "build": "npm run build:live && vite build && node blender/web/site.mjs",
-    "test": "node tests/quality.mjs",
+    "test": "node tests/quality.mjs && node tests/viewer.mjs",
     "assets": "sh tools/optimize-assets.sh",
     "preview": "vite preview --port 5179"
   },
