@@ -169,6 +169,12 @@ export function mapLayers(src){
   }
   return items;
 }
+// One flag per layer: only PNG pages carry a cut-out alpha channel.
+export function mapAlpha(src){
+  const view=new DataView(src),flags=[];
+  for(let at=0;at<src.byteLength;at+=view.getUint32(at,true)+8)flags.push(view.getUint32(at+4,true)>0);
+  return flags;
+}
 export async function loadMaps(gl,src){
   const items=mapLayers(src);
   const tex=gl.createTexture();

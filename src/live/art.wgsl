@@ -222,6 +222,9 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
     return c;
 }
 
+// Solid meshes get a pipeline without discard. See markCutouts() in scene.js.
+override CUTOUT: bool = true;
+
 @fragment fn paint(i: Varying) -> @location(0) vec4f {
     let p = i.P;
     let k = i32(i.layer.z+.5);
@@ -232,9 +235,9 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
     let dy = dpdy(st);
     let px = dpdx(p);
     let py = dpdy(p);
-    if (u.other.z == 2. && p.z < u.other.x) { discard; }
+    if (CUTOUT && u.other.z == 2. && p.z < u.other.x) { discard; }
     let leaf = isFoliage(k);
-    if (leaf && discardBloom(i.uv)) { discard; }
+    if (CUTOUT && leaf && discardBloom(i.uv)) { discard; }
 
     let ray = p-u.eye.xyz;
     let dist = length(ray);
@@ -259,7 +262,7 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
                + w.z*textureSampleGrad(maps, linearSampler, v.xy, index, gx.xy, gy.xy).rgb;
         } else {
             let tex = textureSampleGrad(maps, linearSampler, st, index, dx, dy);
-            if (tex.a < .38) { discard; }
+            if (CUTOUT && tex.a < .38) { discard; }
             c *= tex.rgb;
         }
     }

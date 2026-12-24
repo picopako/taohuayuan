@@ -94,22 +94,24 @@ async function pipelines(d,b,format,style) {
     {shaderLocation:2,format:'unorm8x4',offset:12},
     {shaderLocation:3,format:'float16x2',offset:16},
   ]}];
-  const make=(id,groups,screen=false,z=true)=>{
+  const make=(id,groups,screen=false,z=true,solid=false)=>{
     const output=id==='finish'?format:colorFormat;
     return d.createRenderPipelineAsync({
       label:id,layout:d.createPipelineLayout({bindGroupLayouts:groups}),
       vertex:{module,entryPoint:screen?'screen':'vertex',buffers:screen?[]:packed},
-      fragment:{module,entryPoint:id,targets:id==='shade'?[]:[{format:output}]},
+      fragment:solid&&id==='shade'?undefined:{module,entryPoint:id,targets:id==='shade'?[]:[{format:output}],
+        constants:id==='paint'?{CUTOUT:solid?0:1}:undefined},
       depthStencil:z?{format:depthFormat,depthCompare:'less-equal',depthWriteEnabled:!screen}:undefined,
       primitive:{topology:'triangle-list',cullMode:'none'}
     });
   };
   const common=[b.scene,b.light],layers=[...common,b.plate];
-  const [shade,paint,sky,river,grade]=await Promise.all([
+  const [shade,paint,sky,river,grade,shadeSolid,paintSolid]=await Promise.all([
     make('shade',[b.scene]),make('paint',common),make('dome',common,true),
-    make('water',layers),make('finish',layers,true,false)
+    make('water',layers),make('finish',layers,true,false),
+    make('shade',[b.scene],false,true,true),make('paint',common,false,true,true)
   ]);
-  return {shade,paint,sky,river,grade};
+  return {shade,paint,sky,river,grade,shadeSolid,paintSolid};
 }
 
 function geometry(device,world) {
@@ -140,31 +142,28 @@ function geometry(device,world) {
   device.queue.writeBuffer(materials,0,world.raw.material);
   const poses=new Float32Array(nf);
   world.uploadShape=o=>{
-    const [pos,norm]=o.arrays;
     const offset=o.deformOffset-1;
-    for(let i=0,j=offset;i<pos.length;i+=3,j+=6){
-      poses[j]=pos[i];poses[j+1]=pos[i+1];poses[j+2]=pos[i+2];
-      poses[j+3]=norm[i];poses[j+4]=norm[i+1];poses[j+5]=norm[i+2];
-    }
+    world.tracks.deform(world.tick,o.id,poses,poses,6,offset,offset+3);
     device.queue.writeBuffer(shape,offset*4,poses,offset,o.n*6);
   };
-  const data=new Float32Array(world.capacity*20);
+  const data=world.mtx;
   function layer(tex,b) {
     const camera=device.createBuffer({size:544,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const models=storage(data.byteLength);
     const bind=b.group(b.scene,[...[camera,models,materials,shape].map(buffer=>({buffer})),tex,b.wrap]);
     return {camera,models,bind};
   }
-  function draw(pass,layer,mode,water=false){
+  function draw(pass,layer,mode,leaves,solid=leaves,water=false){
     const {draws,cursor}=world.gather(mode,water);
     if(!cursor)return;
-    const {mtx}=world;
+    let bound=null;
     pass.setVertexBuffer(0,vert);
     pass.setIndexBuffer(elem,'uint32');
     for(const {o,count,first,range} of draws){
+      const pipeline=o.cut?leaves:solid;
+      if(pipeline!==bound)pass.setPipeline(bound=pipeline);
       for(let j=first;j<first+count;j++){
         const k=j*20;
-        for(let r=0;r<12;r++)data[k+r]=mtx[j*12+r];
         data[k+12]=o.offset[0];data[k+13]=o.offset[1];data[k+14]=o.offset[2];
         data[k+15]=o.baseVertex;
         data[k+16]=o.extent[0];data[k+17]=o.extent[1];data[k+18]=o.extent[2];
@@ -172,7 +171,7 @@ function geometry(device,world) {
       }
       pass.drawIndexed(range.len,count,range.start,o.baseVertex,first);
     }
-    device.queue.writeBuffer(layer.models,0,data,0,cursor/12*20);
+    device.queue.writeBuffer(layer.models,0,data,0,cursor);
   }
   return {draw,layer};
 }
@@ -238,9 +237,10 @@ function renderLoop(canvas,ctx,d,tex,program,b,world){
   function background(encoder,target,mode) {
     const pass=target.pass(encoder);
     const layer=setScene(pass,mode);
+    // The mirror clips at the water plane, so it always needs discard.
+    mesh.draw(pass,layer,mode,program.paint,mode===2?program.paint:program.paintSolid);
+    // The sky shades only what is still open.
     pass.setPipeline(program.sky);pass.draw(3);
-    pass.setPipeline(program.paint);
-    mesh.draw(pass,layer,mode);
     pass.end();
   }
   return (seconds,control,widthLimit=1600)=>{
@@ -251,8 +251,7 @@ function renderLoop(canvas,ctx,d,tex,program,b,world){
     const encoder=d.createCommandEncoder({label:'武陵春 · 一帧'});
     const sun=shadow.pass(encoder);
     const sunCam=setScene(sun,1);
-    sun.setPipeline(program.shade);
-    mesh.draw(sun,sunCam,1);
+    mesh.draw(sun,sunCam,1,program.shade,program.shadeSolid);
     sun.end();
     if(world.overWater)background(encoder,mirror,2);
     background(encoder,base,0);
@@ -261,7 +260,7 @@ function renderLoop(canvas,ctx,d,tex,program,b,world){
       const waves=wet.pass(encoder,'load');
       const main=setScene(waves,3);
       waves.setBindGroup(2,post);
-      waves.setPipeline(program.river);mesh.draw(waves,main,0,true);
+      mesh.draw(waves,main,0,program.river,program.river,true);
       waves.end();
     }
     const out=encoder.beginRenderPass({colorAttachments:[{
@@ -292,7 +291,7 @@ export async function startGPU(canvas,source,progress) {
     const b=resources(d);
     const [pipeline,tex]=await Promise.all([pipelines(d,b,fmt,source.style),atlas(d,source.textures)]);
     progress(.91,'textures');
-    const world=new Scene(source);
+    const world=new Scene(source,20);
     const ctx=canvas.getContext('webgpu');
     if(!ctx)throw Error('浏览器无法建立 WebGPU 画布');
     ctx.configure({device:d,format:fmt,alphaMode:'opaque'});

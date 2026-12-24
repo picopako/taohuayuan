@@ -29,6 +29,7 @@ function initGeometry(gl,items){
 
     upload(gl,gl.ELEMENT_ARRAY_BUFFER,indices);
     o.buffers=buffers;
+    o.arrays=morph?[new Float32Array(n*3),new Float32Array(n*3)]:[];
     o.type=o.long?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT;
     o.vao=vao;
     o.indices=o.vertices=null;
@@ -54,20 +55,31 @@ export class World extends Scene {
 
   uploadShape(o){
     const {gl}=this;
+    this.tracks.deform(this.tick,o.id,o.arrays[0],o.arrays[1]);
     for(let q=0;q<2;q++){
       gl.bindBuffer(gl.ARRAY_BUFFER,o.buffers[q]);
       gl.bufferSubData(gl.ARRAY_BUFFER,0,o.arrays[q]);
     }
   }
-  draw(program,pass,water=false){
+  // 'solid' is the same program compiled without discard.
+  draw(program,pass,water=false,solid=null,use=null){
     const {gl,mtx}=this;
     const {draws,matrix,cursor}=this.gather(pass,water);
     if(!cursor)return;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,this.table);
     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1536,Math.ceil(cursor/6144),gl.RGBA,gl.FLOAT,mtx);
+    let split=solid?draws.findIndex(({o})=>o.cut):0;
+    if(split<0)split=draws.length;
+    if(split)use(solid,pass);
+    const leaves=program;
+    if(split)program=solid;
     gl.uniformMatrix4fv(program.vp,false,matrix.elements);
-    for(const {o,count,first,range} of draws){
+    for(const [i,{o,count,first,range}] of draws.entries()){
+      if(i===split&&split){
+        program=leaves;use(program,pass);
+        gl.uniformMatrix4fv(program.vp,false,matrix.elements);
+      }
       gl.bindVertexArray(o.vao);
       gl.uniform4f(program.origin,...o.offset,first);
       gl.uniform4f(program.stepSize,...o.extent,+o.morph);

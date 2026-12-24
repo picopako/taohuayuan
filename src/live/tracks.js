@@ -196,7 +196,9 @@ function poseFrame(track, frame, dst, temp) {
   }
 }
 
-function shapeFrame(shape, frame, dst, normal) {
+// Each vertex starts 'stride' values after the last, so a renderer can have
+// positions and normals written straight into one interleaved upload buffer.
+function shapeFrame(shape, frame, dst, normal, stride, at, normalAt) {
   const { period, steps, lookup, rank, size, points, normals, order, origin, scale, weights } = shape
   const step = (frame % period) * steps / period
   const i = step | 0
@@ -215,12 +217,12 @@ function shapeFrame(shape, frame, dst, normal) {
   // Keep face weights out of the hot loop for ordinary sampled vertices.
   if (rank) {
     for (let row = 0, v = 0, k = 0; row < order.length; ++row) {
-      const offset = 3 * order[row]
+      const offset = stride * order[row]
       for (let axis = 0; axis < 3; ++axis, ++v) {
         let p = origin[v]
         for (let j = 0; j < rank; ++j) p += points[k++] * weights[j]
-        dst[offset + axis] = p
-        normal[offset + axis] = f0 * normals[start + v] + f1 * normals[end + v]
+        dst[at + offset + axis] = p
+        normal[normalAt + offset + axis] = f0 * normals[start + v] + f1 * normals[end + v]
       }
     }
     return
@@ -228,14 +230,14 @@ function shapeFrame(shape, frame, dst, normal) {
   const x = origin[0], y = origin[1], z = origin[2]
   const sx = scale[0], sy = scale[1], sz = scale[2]
   for (let row = 0, u = start, w = end; row < order.length; ++row, u += 3, w += 3) {
-    const offset = 3 * order[row]
+    const offset = at + stride * order[row], up = normalAt + stride * order[row]
     const px = points[u], py = points[u + 1], pz = points[u + 2]
     dst[offset] = x + sx * (px + t * (points[w] - px))
     dst[offset + 1] = y + sy * (py + t * (points[w + 1] - py))
     dst[offset + 2] = z + sz * (pz + t * (points[w + 2] - pz))
-    normal[offset] = f0 * normals[u] + f1 * normals[w]
-    normal[offset + 1] = f0 * normals[u + 1] + f1 * normals[w + 1]
-    normal[offset + 2] = f0 * normals[u + 2] + f1 * normals[w + 2]
+    normal[up] = f0 * normals[u] + f1 * normals[w]
+    normal[up + 1] = f0 * normals[u + 1] + f1 * normals[w + 1]
+    normal[up + 2] = f0 * normals[u + 2] + f1 * normals[w + 2]
   }
 }
 
@@ -275,10 +277,16 @@ export function readTracks(buffer) {
     }
   }
 
-  function deform(frame, meshId, positions, normals) {
+  function deform(frame, meshId, positions, normals, stride = 3, at = 0, normalAt = 0) {
     const shape = shapes.get(meshId)
-    if (shape) shapeFrame(shape, time(frame), positions, normals)
+    if (shape) shapeFrame(shape, time(frame), positions, normals, stride, at, normalAt)
   }
 
-  return { animate, deform, morphIds: new Set(shapes.keys()) }
+  // Every instance whose matrix animate() rewrites.
+  const moving = new Set()
+  for (const { ids } of groups) for (const id of ids) moving.add(id)
+  for (const { offset } of poses) moving.add(offset / 12)
+  for (let k = 0; k < copies.length; k += 2) moving.add(copies[k] / 12)
+
+  return { animate, deform, moving, morphIds: new Set(shapes.keys()) }
 }
