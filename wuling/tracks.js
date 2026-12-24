@@ -244,7 +244,8 @@ export function shapeFrame(shape, frame, dst, normal) {
  * the buffer in place. Output arrays stay caller-owned and can be reused.
  * All methods are stateless with respect to time, including at shot cuts.
  */
-export function readTracks(buffer) {
+export function readTracks(buffer, ready = false) {
+  if (ready) decoded.add(buffer) // Decoded by another thread before transfer.
   const input = new Reader(buffer)
   if (input.uint() !== 0x314b5254) throw new Error('Unsupported Blender animation data')
   const frames = input.uint()

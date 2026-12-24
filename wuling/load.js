@@ -74,7 +74,7 @@ export async function loadWorld(folder,progress,style='real') {
   const key=folder+'/manifest.js';
   if(recent?.key===key){
     progress(1,'ready');
-    return {...recent.scene,style};
+    return lend(recent.scene,style);
   }
   recent=null;
   window.WulingManifest=null;
@@ -129,7 +129,14 @@ export async function loadWorld(folder,progress,style='real') {
   }
   if(matchMedia('(pointer:fine)').matches&&
     (navigator.deviceMemory??8)>=8&&total<512*1024*1024)recent={key,scene};
-  return scene;
+  return lend(scene,style);
+}
+// A headset session lends the motion tapes to its own thread. The returned
+// buffer is a new object, so keep every holder of the book up to date.
+function lend(book,style){
+  const view={...book,style};
+  view.keepTracks=buffer=>{view.tracks=book.tracks=buffer};
+  return view;
 }
 
 export function readWorld(data){

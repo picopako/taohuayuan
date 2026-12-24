@@ -40,6 +40,28 @@ export function openRain(){
   };
 }
 
+// The windy part of the brush alone, for the thread that prepares film ticks.
+export function openWind(raw){
+  const stage=studio(),{memory}=stage;
+  let next=stage.__heap_base.value;
+  const copy=(size,src)=>{
+    const at=next;next+=Math.ceil(size/16)*16;
+    if(next>memory.buffer.byteLength)memory.grow(Math.ceil((next-memory.buffer.byteLength)/65536));
+    if(src)new Uint8Array(memory.buffer,at,size).set(new Uint8Array(src.buffer,src.byteOffset,size));
+    return at;
+  };
+  const size=raw.rest.byteLength;
+  const rest=copy(size,raw.rest),wind=copy(raw.breeze.byteLength,raw.breeze),petals=copy(raw.petal.byteLength,raw.petal);
+  const lens=copy(128),poses=copy(size);
+  const v=new Float32Array(memory.buffer,lens,32),matrices=new Float32Array(memory.buffer,poses,raw.rest.length);
+  return (camera,seconds,m)=>{
+    v.set(camera);matrices.set(m);
+    if(stage.conduct(lens,seconds,poses,rest,m.length/12,wind,raw.breeze.length/4,petals)!==0)
+      throw Error('水墨版的林木数据不完整');
+    camera.set(v);m.set(matrices);
+  };
+}
+
 // Each view owns one WASM heap. It holds the small set of animated transforms
 // and one mesh at a time, never a second copy of the whole 3D environment.
 export function openBrush(scene,buffer){
@@ -60,7 +82,7 @@ export function openBrush(scene,buffer){
   const {raw,m,items}=scene;
   const mat=copy(raw.material);
   const rest=copy(raw.rest),wind=copy(raw.breeze),petals=copy(raw.petal);
-  const lens=allocate(128),poses=allocate(m.byteLength);
+  const lens=allocate(128),poses=allocate(m.byteLength),still=allocate(raw.petal.byteLength);
   if(!prepared.has(buffer)){
     const capacity=32768;
     const batch=allocate(capacity*20);
@@ -82,12 +104,18 @@ export function openBrush(scene,buffer){
   }
   const v=new Float32Array(memory.buffer,lens,32);
   const matrices=new Float32Array(memory.buffer,poses,m.length);
-  return function conduct(camera,seconds){
+  // Only the light and lens of a moment. The figures come from another thread.
+  const light=(camera,seconds)=>{
+    v.set(camera);
+    stage.conduct(lens,seconds,poses,rest,m.length/12,wind,0,still);
+    camera.set(v);
+  };
+  return Object.assign(function conduct(camera,seconds){
     v.set(camera);
     matrices.set(m);
     if(stage.conduct(lens,seconds,poses,rest,m.length/12,wind,raw.breeze.length/4,petals)!==0)
       throw Error('水墨版的林木数据不完整');
     camera.set(v);
     m.set(matrices);
-  };
+  },{light});
 }

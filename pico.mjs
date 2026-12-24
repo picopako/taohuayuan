@@ -109,6 +109,10 @@ export function installXR(T, renderer, scene, base, opts) {
       renderer.xr.setReferenceSpaceType('local')
       renderer.xr.setFramebufferScaleFactor(typeof opts.resolution==='function'?opts.resolution():opts.resolution??.72)
       await renderer.xr.setSession(session)
+      if (opts.foveation) renderer.xr.setFoveation(opts.foveation())
+      // 72 Hz shows every film frame exactly three times, and leaves the
+      // longest time to draw each one.
+      if (session.supportedFrameRates?.includes?.(72)) await session.updateTargetFrameRate?.(72)?.catch?.(()=>{})
       if (session !== requested) return
       reference = renderer.xr.getReferenceSpace()
       reference.addEventListener?.('reset', interrupt)
@@ -118,7 +122,7 @@ export function installXR(T, renderer, scene, base, opts) {
       scene.add(rig)
       state.active = true
       entry.style.display = 'none'
-      opts.enter?.()
+      opts.enter?.(session)
     } catch (error) {
       console.warn('PICO XR', error)
       if (requested) await requested.end().catch(()=>{})
