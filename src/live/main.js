@@ -1,6 +1,9 @@
 import {startGL} from './device.js';
 import {startGPU} from './native.js';
 import {loadWorld} from './load.js';
+import {Camera} from './camera.js';
+import {Reading} from './reading.js';
+import {Governor,levels,settings,startLevel} from './quality.js';
 
 const $=q=>document.querySelector(q);
 const audio=$('#sound'),bar=$('#time'),toc=$('#chapters'),prefs=$('#preferences');
@@ -26,24 +29,23 @@ async function soundAt(edition,time){
 const choices=[...document.querySelectorAll('[data-look]')];
 let style=choices.some(el=>el.dataset.look===url.get('style')&&!el.hidden)?url.get('style'):'real';
 const inkCanvas=$('#ink'), ink=window.WulingInk(inkCanvas);
-const focus=()=>({x:0,y:0,yaw:0,pitch:0,zoom:1});
+const camera=new Camera(matchMedia('(prefers-reduced-motion: reduce)').matches);
+const reading=new Reading(viewingSections,248);
 const pad=n=>String(n).padStart(2,'0');
 const stamp=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-const levels=[
-  {width:896,detail:.39},{width:1152,detail:.56},{width:1440,detail:.74},
-  {width:1664,detail:1.0},{width:1920,detail:1.21},{width:2400,detail:1.51}
-];
-const settings={light:1,high:4,ultra:5};
-let auto=innerWidth<720?1:3,quality='auto',fps=0;
+let quality='auto';
 let engine,visible=true,dirty=true,resume=false,quiet,current=-1,stats;
-let move=focus(),preview=false,last=0,elapsed=0,reads=0,success=0,busy=0;
+let preview=false,last=0,busy=0;
 const fingers=new Map();
 try{
   const q=localStorage.getItem('wuling-quality');
   if(Object.hasOwn(settings,q))quality=q;
 }catch{}
-const active=()=>levels[settings[quality]??auto];
+const device={width:innerWidth,touch:matchMedia('(pointer:coarse)').matches,
+  cores:navigator.hardwareConcurrency||8,memory:navigator.deviceMemory??8};
+let governor;
+const active=()=>levels[settings[quality]??governor.level];
 function refreshLevel(){
   for(const el of prefs.querySelectorAll('[data-level]')){
     const on=el.dataset.level===quality;
@@ -51,25 +53,18 @@ function refreshLevel(){
     if(on)$('#quality').textContent='画质 · '+el.querySelector('b').textContent;
   }
   if(!engine)return;
-  $('#engine').textContent=engine.name+'　·　'+canvas.width+' × '+canvas.height+(fps?'　·　'+Math.round(fps)+' 帧/秒':'');
+  $('#engine').textContent=engine.name+'　·　'+canvas.width+' × '+canvas.height+(governor.fps?'　·　'+Math.round(governor.fps)+' 帧/秒':'');
 }
-// Ignore the first frames after a seek, page switch, or quality change. Drop
-// detail before the viewer notices sustained judder. Raise it more slowly.
+// Time only frames that follow another drawn frame, whether the story is
+// playing or the viewer is looking around a paused scene.
 function sampleRate(now){
-  const dt=now-last;
+  const dt=last?now-last:0;
   last=now;
-  if(dt<3||dt>350||document.hidden||audio.paused)return;
-  elapsed+=dt;reads++;
-  if(elapsed<760)return;
-  fps=1000*reads/elapsed;elapsed=reads=0;
-  if(quality!=='auto')return;
-  const prev=auto;
-  if(fps<34&&auto>0){auto=Math.max(0,auto-(fps<21?2:1));success=0}
-  else if(fps>=55&&auto<4){if(++success>=6){auto++;success=0}}
-  else success=0;
-  if(prev!==auto){last=0;dirty=true}
+  if(document.hidden)return;
+  if(quality==='auto'){if(governor.sample(dt))dirty=true}
+  else if(dt>3&&dt<350)governor.fps=governor.fps?governor.fps+.05*(1000/dt-governor.fps):1000/dt;
 }
-function reset(){move=focus();dirty=true}
+function reset(){camera.home();dirty=true}
 function wake(){
   document.body.classList.remove('idle');
   clearTimeout(quiet);
@@ -82,6 +77,9 @@ function buttons(){
   $('#sub').setAttribute('aria-pressed',visible);
   $('#sub').textContent=visible?'字幕':'无字幕';
   $('#hint').hidden=!preview;
+  const place=preview&&audio.paused?reading.place:null;
+  $('#resume').hidden=place===null;
+  if(place!==null)$('#resume').textContent='从 '+stamp(place)+' 继续';
 }
 async function play(){
   if(!engine)return;
@@ -92,10 +90,11 @@ async function play(){
 }
 function toggle(){audio.paused?play():audio.pause()}
 function seek(t){
-  preview=false;last=elapsed=reads=0;
+  preview=false;last=0;governor?.fresh();
   audio.currentTime=clamp(Number(t)||0,0,247.999);
-  reset();wake();buttons();
+  camera.cut();dirty=true;wake();buttons();
 }
+$('#resume').onclick=()=>{const t=reading.place;if(t!==null){seek(t);play()}};
 $('#go').onclick=toggle;$('#reset').onclick=reset;
 $('#audio').onclick=()=>{audio.muted=!audio.muted;buttons()};
 $('#sub').onclick=()=>{visible=!visible;dirty=true;buttons()};
@@ -108,16 +107,41 @@ $('#full').onclick=async()=>{
 document.addEventListener('fullscreenchange',()=>{
   $('#full').setAttribute('aria-label',document.fullscreenElement?'退出全屏':'全屏');
 });
-audio.onplay=audio.onpause=audio.onended=()=>{buttons();wake();last=0};
+audio.onplay=audio.onpause=audio.onended=()=>{
+  buttons();wake();last=0;
+  if(audio.ended)reading.forget();
+  else if(audio.paused)keepPlace();
+};
+function keepPlace(){if(!preview&&engine&&audio.currentTime>0&&!audio.ended)reading.keep(audio.currentTime,style)}
+addEventListener('pagehide',keepPlace);
 audio.onseeked=()=>{dirty=true};
 bar.oninput=()=>seek(bar.value);
+// Chapter marks and a label under the pointer. The thumb is 16 px wide, so
+// the usable track begins and ends 8 px inside the control.
+const tip=$('#tip'),along=t=>'calc(8px + (100% - 16px)*'+(t/248).toFixed(5)+')';
+for(const [t] of viewingSections.slice(1)){
+  const mark=document.createElement('i');mark.style.left=along(t);$('#marks').appendChild(mark);
+}
+function label(e){
+  const box=bar.getBoundingClientRect(),t=clamp((e.clientX-box.left-8)/(box.width-16),0,1)*248;
+  tip.textContent=stamp(t)+'　'+reading.name(t);
+  tip.hidden=false;
+  const half=tip.offsetWidth/2;
+  tip.style.left=clamp(e.clientX-box.left,half,box.width-half)+'px';
+}
+bar.addEventListener('pointermove',label);bar.addEventListener('pointerdown',label);
+for(const n of ['pointerleave','pointerup','pointercancel'])bar.addEventListener(n,e=>{if(n==='pointerleave'||e.pointerType!=='mouse')tip.hidden=true});
 document.querySelectorAll('[data-t]').forEach(el=>el.onclick=()=>{seek(el.dataset.t);play()});
 function enter(menu){
   resume=!audio.paused;audio.pause();menu.showModal();
 }
 $('#toc').onclick=()=>{
-  const i=viewingSections.findLastIndex(row=>row[0]<=audio.currentTime+.0001);
-  [...$('nav').children].forEach((el,k)=>el.classList.toggle('now',k===i));
+  const i=reading.index(audio.currentTime);
+  [...$('nav').children].forEach((el,k)=>{
+    el.classList.toggle('now',k===i);el.classList.toggle('heard',reading.heard.has(k));
+    if(reading.heard.has(k))el.setAttribute('aria-description','已听过');
+  });
+  $('#heard').textContent=reading.heard.size?'已听 '+reading.heard.size+' / '+viewingSections.length:'';
   enter(toc);
   $('nav .now')?.scrollIntoView({block:'center'});
 };
@@ -130,21 +154,24 @@ $('#quality').onclick=()=>{refreshLevel();enter(prefs)};
 prefs.querySelectorAll('[data-level]').forEach(el=>el.onclick=()=>{
   quality=el.dataset.level;
   try{localStorage.setItem('wuling-quality',quality)}catch{}
-  last=elapsed=reads=success=0;dirty=true;refreshLevel();prefs.close();
+  last=0;governor.fresh();dirty=true;refreshLevel();prefs.close();
 });
 for(const modal of [prefs,toc]){
   modal.querySelector('.close').onclick=()=>modal.close();
   modal.onclose=()=>{if(resume)play();resume=false};
   modal.onclick=e=>{if(e.clientX<modal.getBoundingClientRect().left)modal.close()};
 }
-const zoomBy=k=>{move.zoom=clamp(move.zoom*k,.15,2.84);dirty=true};
+const zoomBy=k=>{camera.zoom(k);dirty=true};
 function controls(){
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId,[e.clientX,e.clientY,e.shiftKey||e.button===2]);
     $('#hint').hidden=true;
+    camera.grab();
   };
-  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>fingers.delete(e.pointerId);
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+    if(fingers.delete(e.pointerId)&&!fingers.size&&e.type==='pointerup'){camera.release(e.timeStamp);dirty=true}
+  };
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointermove=e=>{
     const p=fingers.get(e.pointerId);
@@ -154,9 +181,9 @@ function controls(){
       const q=[...fingers.values()].find(v=>v!==p);
       const d=Math.hypot(p[0]-q[0],p[1]-q[1]),n=Math.hypot(e.clientX-q[0],e.clientY-q[1]);
       if(d>3&&n>3)zoomBy(d/n);
-      move.x-=x*.19;move.y+=y*.16;
-    }else if(p[2]){move.x-=x*.38;move.y+=y*.32}
-    else{move.yaw-=x*3.4;move.pitch=clamp(move.pitch+y*1.62,-2.05,2.05)}
+      camera.pan(-x*.19,y*.16);camera.grab();
+    }else if(p[2])camera.pan(-x*.38,y*.32);
+    else camera.drag(-x*3.4,y*1.62,e.timeStamp);
     p[0]=e.clientX;p[1]=e.clientY;dirty=true;
   };
   canvas.ondblclick=reset;
@@ -174,27 +201,58 @@ document.addEventListener('keydown',e=>{
   if(key==='c')$('#sub').click();
   if(key==='f')$('#full').click();
   if(key==='m')$('#audio').click();
-  if('wasd'.includes(key)){
-    move.x+=key==='a'?-.04:key==='d'?.04:0;
-    move.y+=key==='w'?.04:key==='s'?-.04:0;
-    dirty=true;
-  }
+  if('wasd'.includes(key)){camera.press(key);dirty=true}
+  if(e.repeat)return;
+  if(key==='p')photo();
+  if(key==='['||key===']')seek(reading.step(audio.currentTime,key==='['?-1:1));
+  if(key==='?'||key==='？')$('#quality').click();
 });
+document.addEventListener('keyup',e=>camera.lift(e.key.toLowerCase()));
+window.addEventListener('blur',()=>camera.held.clear());
+let fading;
+function say(text){
+  const note=$('#note');
+  note.textContent=text;note.hidden=false;
+  clearTimeout(fading);fading=setTimeout(()=>note.hidden=true,2200);
+}
+// Save the picture without controls. The written line stays if it is shown.
+function photo(){
+  if(!engine)return;
+  engine.frame(audio.currentTime,{...camera.view,...shot},shot.width);
+  // Read the drawing buffer in the same task, before it is presented.
+  const plate=document.createElement('canvas');
+  plate.width=canvas.width;plate.height=canvas.height;
+  const ctx=plate.getContext('2d');
+  ctx.drawImage(canvas,0,0);
+  if(visible)ctx.drawImage(inkCanvas,0,0,plate.width,plate.height);
+  plate.toBlob(blob=>{
+    if(!blob)return say('这一幕没有存下来');
+    const a=document.createElement('a'),url=URL.createObjectURL(blob);
+    a.href=url;a.download='桃花源记-'+editions[style]+'-'+stamp(audio.currentTime).replace(':','分')+'秒.png';
+    a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+    say('已存下这一幕');
+  },'image/png');
+}
+$('#photo').onclick=photo;
 document.addEventListener('visibilitychange',()=>{last=0;dirty=true});
+// A paused, untouched scene is not drawn. Do not count the pause as a slow frame.
+let idle=0,shot={};
 function draw(now){
+  if(camera.step(now))dirty=true;
   const t=audio.currentTime;
   if(dirty||current!==t){
+    dirty=false;
     sampleRate(now);
     const n=Math.floor(t*24)+1,prior=Math.floor(current*24)+1;
-    if(current>=0&&n>prior)for(const cut of engine.world.raw.cuts)if(cut>prior&&cut<=n){reset();break}
-    current=t;dirty=false;
+    if(current>=0&&n>prior)for(const cut of engine.world.raw.cuts)if(cut>prior&&cut<=n){camera.cut();break}
+    current=t;
     const level=active();
-    move.detail=level.detail;
-    const widthLimit=clamp(Number(url.get('width'))||level.width,320,3840);
-    stats=engine.frame(t,move,widthLimit);
+    shot={detail:level.detail,shadow:level.shadow,width:clamp(Number(url.get('width'))||level.width,320,3840)};
+    stats=engine.frame(t,{...camera.view,...shot},shot.width);
+    if(!audio.paused&&!preview)reading.follow(t,style);
     bar.value=t;
     const label=stamp(t)+' / 04:08';
-    if($('#stamp').textContent!==label){$('#stamp').textContent=label;bar.setAttribute('aria-valuetext',label)}
+    if($('#stamp').textContent!==label){$('#stamp').textContent=label;bar.setAttribute('aria-valuetext',label+'　'+reading.name(t))}
     const line=visible&&captions.find(row=>row[0]<=t&&row[1]>t);
     const text=line?line[2]:'';
     if($('#captions').textContent!==text)$('#captions').textContent=text;
@@ -203,7 +261,8 @@ function draw(now){
     const iw=Math.round(sw*ratio),ih=Math.round(sh*ratio);
     if(inkCanvas.width!==iw||inkCanvas.height!==ih){inkCanvas.width=iw;inkCanvas.height=ih}
     if(visible)ink.draw(t);else ink.clear();
-  }
+    idle=0;
+  }else if(++idle>2)last=0;
   busy=requestAnimationFrame(draw);
 }
 function progress(p){
@@ -218,7 +277,7 @@ function failed(e){
 }
 function releaseEngine(){
   cancelAnimationFrame(busy);
-  fingers.clear();
+  fingers.clear();camera.held.clear();camera.grab();
   // WebGPU and WebGL must acquire distinct canvases. Detach before device
   // destruction so a late context-lost event can't invalidate the next view.
   const fresh=canvas.cloneNode(false);
@@ -230,6 +289,7 @@ function releaseEngine(){
 }
 async function start(source,native){
   engine=await (native?startGPU:startGL)(canvas,source,progress);
+  governor??=new Governor(startLevel({...device,gpu:engine.gpu}));
   dirty=true;buttons();refreshLevel();
   draw(performance.now());
   const error=engine.gl?.getError();
@@ -273,7 +333,7 @@ async function switchEdition(next){
   changing=true;
   const playing=!audio.paused;
   audio.pause();releaseEngine();
-  last=elapsed=reads=fps=success=0;
+  last=0;governor.fresh();
   $('#loader').hidden=false;$('#retry').hidden=true;
   document.body.dataset.ready='loading';
   style=next;
@@ -315,7 +375,7 @@ async function init(switching=false){
     $('#loader').hidden=true;
     document.body.dataset.engine=engine.name;
     document.body.dataset.ready='yes';
-    if(url.has('check'))window.inspector={engine,seek,style,stats:()=>({...stats,fps,auto,quality})};
+    if(url.has('check'))window.inspector={engine,seek,style,camera,stats:()=>({...stats,fps:governor.fps,auto:governor.level,quality})};
   }catch(e){failed(e)}
 }
 init();

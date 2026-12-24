@@ -82,10 +82,14 @@ fn shadeLight(p: vec3f, n: vec3f) -> f32 {
     let z = clip.z - eps*(.0028 + .0024*(1.-abs(dot(n,u.sun.xyz))));
     let a = vec2f(.61, -.29) / u.other.w;
     let b = vec2f(-a.y, a.x);
-    return .25 * (textureSampleCompareLevel(shadows, comparison, uv+a, z)
+    // Let the sun map run out softly, not along a ruled line on the ground.
+    let rim = abs(uv-vec2f(.5))*2.;
+    let open = smoothstep(.84,.99,max(rim.x,rim.y));
+    let lit = .25 * (textureSampleCompareLevel(shadows, comparison, uv+a, z)
                 + textureSampleCompareLevel(shadows, comparison, uv-a, z)
                 + textureSampleCompareLevel(shadows, comparison, uv+b, z)
                 + textureSampleCompareLevel(shadows, comparison, uv-b, z));
+    return mix(lit,1.,open);
 }
 
 // Tagged canopy UVs come from blender/web/canopy.py. The shadow map and
@@ -222,6 +226,9 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
     return c;
 }
 
+// Solid meshes get a pipeline without discard. See markCutouts() in scene.js.
+override CUTOUT: bool = true;
+
 @fragment fn paint(i: Varying) -> @location(0) vec4f {
     let p = i.P;
     let k = i32(i.layer.z+.5);
@@ -232,9 +239,9 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
     let dy = dpdy(st);
     let px = dpdx(p);
     let py = dpdy(p);
-    if (u.other.z == 2. && p.z < u.other.x) { discard; }
+    if (CUTOUT && u.other.z == 2. && p.z < u.other.x) { discard; }
     let leaf = isFoliage(k);
-    if (leaf && discardBloom(i.uv)) { discard; }
+    if (CUTOUT && leaf && discardBloom(i.uv)) { discard; }
 
     let ray = p-u.eye.xyz;
     let dist = length(ray);
@@ -259,7 +266,7 @@ fn interior(p: vec3f, n: vec3f) -> vec3f {
                + w.z*textureSampleGrad(maps, linearSampler, v.xy, index, gx.xy, gy.xy).rgb;
         } else {
             let tex = textureSampleGrad(maps, linearSampler, st, index, dx, dy);
-            if (tex.a < .38) { discard; }
+            if (CUTOUT && tex.a < .38) { discard; }
             c *= tex.rgb;
         }
     }
@@ -465,7 +472,7 @@ const aperture = array<vec2f,12>(
         let dd = z-readDepth(st+v*10.);
         ao += smoothstep(zone*.06,zone*.36,dd)*(1.-smoothstep(zone,zone*3.,dd));
     }
-    if(INK){return vec4f(inkPrint(c/weight,st*u.viewport.xy,ao,edge,z,source.a,size*1920./u.viewport.x),1.);}
+    if(INK){return vec4f(inkPrint(c/weight,st*u.viewport.xy*paperScale(u.viewport.xy),ao,edge,z,source.a,size*1920./u.viewport.x),1.);}
     let center = st-vec2f(.5);
     var plate = c/weight;
     if(RAIN && u.weather.x>.008){
@@ -475,6 +482,6 @@ const aperture = array<vec2f,12>(
         let front = unit3(axis.xyz/axis.w-u.eye.xyz);
         plate=showers(plate,ray,z/max(.1,dot(front,ray)),lens,u.viewport.x);
     }
-    return vec4f(studioGrade(plate,dot(center,center),lens.w,ao),1.);
+    return vec4f(studioGrade(plate,dot(center,center),lens.w,ao)+vec3f(dither(i.clip.xy)),1.);
 
 }

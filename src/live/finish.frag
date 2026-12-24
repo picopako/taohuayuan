@@ -27,7 +27,7 @@ void main(){
     float dd=z-distanceZ(texture(zmap,st+v*10.).r);
     ao+=smoothstep(zone*.06,zone*.36,dd)*(1.-smoothstep(zone,zone*3.,dd));
   }
-  if(INK){frag=vec4(inkPrint(c/weight,vec2(st.x,1.-st.y)*resolution,ao,edge,z,src.a,size*1920./resolution.x),1.);return;}
+  if(INK){frag=vec4(inkPrint(c/weight,vec2(st.x,1.-st.y)*resolution*paperScale(resolution),ao,edge,z,src.a,size*1920./resolution.x),1.);return;}
   vec3 result=c/weight;
   if(RAIN && weather.x>.008){
     vec4 pos=inv*vec4(st*2.-1.,.7,1.);
@@ -36,5 +36,5 @@ void main(){
     vec3 front=normalize(axis.xyz/axis.w-eye);
     result=showers(result,ray,z/max(.1,dot(front,ray)),lens,resolution.x);
   }
-  frag=vec4(studioGrade(result,dot(st-.5,st-.5),lens.w,ao),1.);
+  frag=vec4(studioGrade(result,dot(st-.5,st-.5),lens.w,ao)+dither(vec2(gl_FragCoord.x,resolution.y-gl_FragCoord.y)),1.);
 }

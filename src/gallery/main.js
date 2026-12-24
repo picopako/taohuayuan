@@ -21,6 +21,17 @@ for (const book of books) {
   book.addEventListener('focus', () => show(book));
   if (book.dataset.edition === params.get('style')) show(book);
 }
+// The player keeps the last place in this browser. Offer the way back.
+try {
+  const {t, style, name} = JSON.parse(localStorage.getItem('wuling-place')) ?? {};
+  if (t >= 8 && t < 243 && Object.hasOwn(names, style)) {
+    const link = document.getElementById('resume');
+    const clock = [t / 60, t % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+    link.textContent = '上次读到 ' + clock + (name ? ' · ' + name : '') + '，接着看' + names[style] + '版';
+    link.href = './film/3d.html?style=' + style + '&t=' + t;
+    link.hidden = false;
+  }
+} catch { /* Private windows may refuse storage. */ }
 // Old time-coded bookmarks now open their moment in the real-time world.
 if (params.has('at') || params.has('t')) {
   if (params.has('at')) params.set('t', params.get('at'));

@@ -312,6 +312,15 @@ fn studioWater(p: vec3f, d: vec3f, n: vec3f, base: vec3f, mirror: vec3f, depth: 
     return mix(rgb,vec3f(.643,.75,.807)*(u.light.w*.64+.133*lit*u.sun.w),min(.71,foam*1.15));
 }
 
+// Half a step of ordered noise hides 8-bit contours in fog, sky and lamplight.
+fn dither(pixel: vec2f) -> f32 {
+    return (fract(52.9829189*fract(dot(pixel,vec2f(.06711056,.00583715))))-.5)/255.;
+}
+// Paper has a fixed grain on screen, whatever resolution the picture is at.
+fn paperScale(size: vec2f) -> f32 {
+    return 1664./max(size.x,size.y);
+}
+
 fn studioGrade(c: vec3f, radius2: f32, ev: f32, obscured: f32) -> vec3f {
     let base: vec3f = c*exp2(ev)*(1.-.032*obscured);
     if(RAIN){return rainGrade(base*(1.045-.411*radius2));}
@@ -322,6 +331,8 @@ fn studioGrade(c: vec3f, radius2: f32, ev: f32, obscured: f32) -> vec3f {
         let l: f32 = dot(rgb,vec3f(.2126,.7152,.0722));
         rgb=mix(vec3f(l),rgb,1.093-.117*smoothstep(.68,1.05,l));
         rgb*=mix(vec3f(.913,.992,1.079),vec3f(1.052,1.,.952),smoothstep(.014,.62,l));
+        // The warm tint pushes sunlit petals past red. Roll off above .86.
+        rgb=min(rgb,vec3f(.86))+.14*(vec3f(1.)-exp(-max(vec3f(0.),rgb-vec3f(.86))/.14));
         let veil: vec3f = vec3f(.049,.038,.058);
         return pow(clamp(rgb,vec3f(0.),vec3f(1.)),vec3f(.454))*(vec3f(1.)-veil)+veil;
     }

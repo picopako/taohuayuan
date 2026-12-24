@@ -169,6 +169,12 @@ export function mapLayers(src){
   }
   return items;
 }
+// One flag per layer: only PNG pages carry a cut-out alpha channel.
+export function mapAlpha(src){
+  const view=new DataView(src),flags=[];
+  for(let at=0;at<src.byteLength;at+=view.getUint32(at,true)+8)flags.push(view.getUint32(at+4,true)>0);
+  return flags;
+}
 export async function loadMaps(gl,src){
   const items=mapLayers(src);
   const tex=gl.createTexture();
@@ -176,6 +182,8 @@ export async function loadMaps(gl,src){
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.SRGB8_ALPHA8,768,768,Math.max(1,items.length));
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  const sharp=gl.getExtension('EXT_texture_filter_anisotropic');
+  if(sharp)gl.texParameterf(gl.TEXTURE_2D_ARRAY,sharp.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
   for(let j=0;j<items.length;j+=5){
     const images=await Promise.all(items.slice(j,j+5).map(b=>createImageBitmap(b,{premultiplyAlpha:'none', colorSpaceConversion:'none'})));
     for(let i=0;i<images.length;i++){

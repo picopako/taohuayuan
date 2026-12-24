@@ -32,9 +32,13 @@ vec3 interior(vec3 n){
   return c;
 }
 void main(){
+#ifndef SOLID
   if(pass==2&&P.z<plane)discard;
+#endif
   int k=int(layer.z+.5);
+#ifndef SOLID
   if((k==1||k==19||k==4)&&discardBloom(uv))discard;
+#endif
   vec3 d=P-eye;
   float dist=length(d);
   d/=max(.00001,dist);
@@ -53,7 +57,9 @@ void main(){
          w.z*texture(maps,vec3(v.x,-v.y,index)).rgb;
     }else{
       vec4 tex=texture(maps,vec3(st,index));
+#ifndef SOLID
       if(tex.a<.38)discard;
+#endif
       c*=tex.rgb;
     }
   }

@@ -10,13 +10,13 @@ import finish from './finish.frag?raw';
 const header='#version 300 es\nprecision highp float;\nprecision highp int;\n';
 const screen='out vec2 st;void main(){st=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(2.*st-1.,1.,1.);}';
 const sky='in vec2 st;out vec4 frag;uniform mat4 inv;void main(){vec4 pos=inv*vec4(st*2.-1.,.7,1.);frag=vec4(sky(normalize(pos.xyz/pos.w-eye)),1.);}';
-const shadow='in vec2 uv;in vec4 layer;void main(){if((abs(layer.z-1.)<.4||abs(layer.z-4.)<.4||abs(layer.z-19.)<.4)&&discardBloom(uv))discard;if(abs(layer.z-6.)<.4&&layer.w>.5&&texture(maps,vec3(uv.x,1.-uv.y,layer.w-1.)).a<.38)discard;}';
-function program(g,v,f){
+const shadow='#ifndef SOLID\nin vec2 uv;in vec4 layer;void main(){if((abs(layer.z-1.)<.4||abs(layer.z-4.)<.4||abs(layer.z-19.)<.4)&&discardBloom(uv))discard;if(abs(layer.z-6.)<.4&&layer.w>.5&&texture(maps,vec3(uv.x,1.-uv.y,layer.w-1.)).a<.38)discard;}\n#else\nvoid main(){}\n#endif\n';
+function program(g,v,f,solid=false){
   const p=g.createProgram();
   for(const [mode,text] of [[g.VERTEX_SHADER,v],[g.FRAGMENT_SHADER,common.replace('/*PALETTE*/',glPalette)+flowers+f]]){
     const shader=g.createShader(mode);
     const style=g.canvas.dataset.style;
-    g.shaderSource(shader,header+'const bool QICHUN = '+(style==='petal')+';\nconst bool INK = '+(style==='ink')+';\nconst bool RAIN = '+(style==='rain')+';\n'+text);
+    g.shaderSource(shader,header+(solid?'#define SOLID\n':'')+'const bool QICHUN = '+(style==='petal')+';\nconst bool INK = '+(style==='ink')+';\nconst bool RAIN = '+(style==='rain')+';\n'+text);
     g.compileShader(shader);
     if(!g.getShaderParameter(shader,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(shader));
     g.attachShader(p,shader);
@@ -56,11 +56,12 @@ export async function startGL(canvas,source,progress){
   if(!g)throw Error('浏览器尚未启用 WebGL 2');
   const hdr=!!g.getExtension('EXT_color_buffer_float');
   const lit=program(g,vert,paint),sun=program(g,vert,shadow),river=program(g,vert,water);
+  const litSolid=program(g,vert,paint,true),sunSolid=program(g,vert,shadow,true);
   const grade=program(g,screen,finish),dome=program(g,screen,sky);
   const atlas=await loadMaps(g,source.textures);
   progress(.91,'textures');
   const world=new World(g,source);
-  const shade=target(g,2048,2048,true,false);
+  let shade=target(g,2048,2048,true,false);
   let base,wet,mirror;
   const bind=(slot,tex,loc,kind=g.TEXTURE_2D)=>{
     if(loc===null)return;
@@ -90,10 +91,13 @@ export async function startGL(canvas,source,progress){
   }
   function drawBackground(t,pass){
     set(t);
+    // The mirror clips at the water plane, so it always needs discard.
+    if(pass===2){use(lit,pass);world.draw(lit,pass)}
+    else{use(lit,pass);world.draw(lit,pass,false,litSolid,use)}
+    // The sky shades only what is still open.
     use(dome,pass);
     g.uniformMatrix4fv(dome.inv,false,(pass===2?world.mirror:world.vp).clone().invert().elements);
-    g.disable(g.DEPTH_TEST);g.drawArrays(g.TRIANGLES,0,3);
-    g.enable(g.DEPTH_TEST);use(lit,pass);world.draw(lit,pass);
+    g.depthMask(false);g.drawArrays(g.TRIANGLES,0,3);g.depthMask(true);
   }
   function frame(seconds,control,widthLimit=1600){
     const cssW=canvas.clientWidth,cssH=canvas.clientHeight;
@@ -105,12 +109,13 @@ export async function startGL(canvas,source,progress){
       if(base){base.free();wet.free();mirror.free()}
       base=target(g,w,h,false,hdr);
       wet=target(g,w,h,false,hdr);
-      mirror=target(g,Math.ceil(w*.51),Math.ceil(h*.51),false,hdr);
+      mirror=target(g,Math.ceil(w*.53),Math.ceil(h*.53),false,hdr);
     }
     world.update(seconds,aspect,control);
+    if(world.shadowSize!==shade.w){shade.free();shade=target(g,world.shadowSize,world.shadowSize,true,false)}
     const {v,overWater}=world;
     g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);
-    set(shade);use(sun,1);world.draw(sun,1);
+    set(shade);use(sun,1);world.draw(sun,1,false,sunSolid,use);
     if(overWater)drawBackground(mirror,2);
     drawBackground(base,0);
     if(overWater){
@@ -133,5 +138,7 @@ export async function startGL(canvas,source,progress){
     return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
   }
   progress(1,'done');
-  return {frame,world,gl:g,name:'WebGL 2'};
+  const info=g.getExtension('WEBGL_debug_renderer_info');
+  const gpu=String(g.getParameter(info?info.UNMASKED_RENDERER_WEBGL:g.RENDERER));
+  return {frame,world,gl:g,gpu,name:'WebGL 2'};
 }
