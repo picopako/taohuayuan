@@ -213,6 +213,7 @@ export class Scene {
     this.home=new Float64Array(capacity*4);
     this.motion=new Uint8Array(capacity);
     this.swayed=new Float64Array(count).fill(-1);
+    this.grown=new Float32Array(count).fill(1);
     this.views=[0,1,2].map(()=>new Float64Array(24));
     this.frustum=new Frustum();
     let n=0;
@@ -326,18 +327,27 @@ export class Scene {
         if(px<(shadow?1.45:mirror?1.14:.68))continue;
         const reach=mirror&&!eco&&(kind===1||kind===7)?105:clip;
         if(d-radius>reach && kind!==3 && kind!==19)continue;
-        if(mirror&&kind===4&&d>35+radius)continue;
+        // Low plants sink into the ground before their limit. No popping.
+        let reachable=Infinity;
+        if(kind===4){
+          if(mirror)reachable=35+radius;
+          if(shadow)reachable=Math.min(13,this.focus+6)+radius;
+          if(eco&&radius<2)reachable=Math.min(reachable,25+3*radius);
+          if(radius<1.5)reachable=Math.min(reachable,52+3*radius);
+          if(d>reachable)continue;
+        }
         if(kind===19&&d>265+radius)continue;
-        if(shadow&&kind===4&&d>Math.min(13,this.focus+6)+radius)continue;
         if(kind===18&&d>18+radius)continue;
-        if(eco&&kind===4&&radius<2&&d>25+3*radius)continue;
-        if(o.kind===4&&radius<1.5&&d>52+radius*3)continue;
         const important=o.morph||kind>=22||kind===5||kind===18;
         const foliage=kind===1&&r>2&&ids.length>3;
         const projected=px*(important?1.51:kind===4?.73:foliage?.76:1.);
         // Keep small strands of the same portrait at the same LOD.
         const hair=kind===25||!!(o.tag&1)||(kind===10&&px>r*350);
         const lod=shadow||mirror?(projected>210?1:2):hair||projected>243?0:projected>66?1:2;
+        if(kind===4){
+          const left=(reachable-d)/(.16*reachable);
+          this.grown[id/12]=left<1?left*(2-left):1;
+        }
         bins[lod][sizes[lod]++]=id;
         if(d-radius<nearest)nearest=d-radius;
       }
@@ -355,6 +365,10 @@ export class Scene {
         for(let j=0;j<count;j++){
           const start=bins[lod][j];
           for(let k=0;k<12;k++)mtx[cursor+k]=m[start+k];
+          if(kind===4){
+            const size=this.grown[start/12];
+            if(size<1)for(let k=0;k<9;k++)mtx[cursor+k]*=size;
+          }
           cursor+=stride;
         }
       }

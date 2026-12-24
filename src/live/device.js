@@ -109,7 +109,7 @@ export async function startGL(canvas,source,progress){
       if(base){base.free();wet.free();mirror.free()}
       base=target(g,w,h,false,hdr);
       wet=target(g,w,h,false,hdr);
-      mirror=target(g,Math.ceil(w*.51),Math.ceil(h*.51),false,hdr);
+      mirror=target(g,Math.ceil(w*.53),Math.ceil(h*.53),false,hdr);
     }
     world.update(seconds,aspect,control);
     if(world.shadowSize!==shade.w){shade.free();shade=target(g,world.shadowSize,world.shadowSize,true,false)}

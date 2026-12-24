@@ -44,6 +44,10 @@ float shadeLight(vec3 p,vec3 n){
   if(any(lessThan(q,vec3(.001)))||any(greaterThan(q,vec3(.999))))return 1.;
   q.z-=eps*(.0028+.0024*(1.-abs(dot(n,sun.xyz))));
   vec2 delta=vec2(.61,.29)/float(textureSize(shadows,0).x);
-  return .25*(texture(shadows,q+vec3(delta,0.))+texture(shadows,q-vec3(delta,0.))+
+  // Let the sun map run out softly, not along a ruled line on the ground.
+  vec2 rim=abs(q.xy-.5)*2.;
+  float open=smoothstep(.84,.99,max(rim.x,rim.y));
+  float lit=.25*(texture(shadows,q+vec3(delta,0.))+texture(shadows,q-vec3(delta,0.))+
               texture(shadows,q+vec3(delta.y,-delta.x,0.))+texture(shadows,q-vec3(delta.y,-delta.x,0.)));
+  return mix(lit,1.,open);
 }

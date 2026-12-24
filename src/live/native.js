@@ -77,7 +77,8 @@ function resources(d) {
   const plate=layout([[F,{texture:{}}],[F,{texture:{}}],[F,depth],[F,{sampler:{}}]]);
   const group=(layout,items)=>d.createBindGroup({layout,entries:items.map((resource,binding)=>({resource,binding}))});
   const clamp=d.createSampler({magFilter:'linear',minFilter:'linear'});
-  const wrap=d.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',
+  // Paths, terraces and walls are mostly seen at a grazing angle.
+  const wrap=d.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',maxAnisotropy:8,
     addressModeU:'repeat',addressModeV:'repeat'});
   const compare=d.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'});
   return {scene,light,plate,group,wrap,compare,clamp};
