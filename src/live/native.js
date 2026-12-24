@@ -196,9 +196,14 @@ function target(device,width,height,depthOnly=false) {
   return {color,depth,rgb,z,pass,copy,dispose(){color?.destroy();depth.destroy()}};
 }
 function renderLoop(canvas,ctx,d,tex,program,b,world){
-  const size=world.shadowSize;
-  const shadow=target(d,size,size,true);
-  const shadowGroup=b.group(b.light,[shadow.z,b.compare]);
+  let size=0,shadow,shadowGroup;
+  function resizeShadow(){
+    if(size===world.shadowSize)return;
+    size=world.shadowSize;
+    shadow?.dispose();
+    shadow=target(d,size,size,true);
+    shadowGroup=b.group(b.light,[shadow.z,b.compare]);
+  }
   const mesh=geometry(d,world);
   const layers=Array.from({length:4},()=>mesh.layer(tex,b));
   const uniform=new Float32Array(136);
@@ -248,6 +253,7 @@ function renderLoop(canvas,ctx,d,tex,program,b,world){
     const ratio=Math.min(devicePixelRatio||1,widthLimit/Math.max(w,h));
     resize(Math.max(16,Math.round(w*ratio)),Math.max(16,Math.round(h*ratio)));
     world.update(seconds,w/h,control);
+    resizeShadow();
     const encoder=d.createCommandEncoder({label:'武陵春 · 一帧'});
     const sun=shadow.pass(encoder);
     const sunCam=setScene(sun,1);
@@ -299,7 +305,8 @@ export async function startGPU(canvas,source,progress) {
     const error=await d.popErrorScope();
     if(error)throw Error(error.message);
     progress(1,'done');
-    return {world,device:d,frame,name:'WebGPU',warnings};
+    const gpu=[adapter.info?.vendor,adapter.info?.architecture,adapter.info?.description].join(' ');
+    return {world,device:d,frame,gpu,name:'WebGPU',warnings};
   }catch(e){
     d.destroy();
     throw e;

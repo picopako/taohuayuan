@@ -140,6 +140,7 @@ export class Scene {
     if(t)for(let j=0;j<32;j++)v[j]+=(cam[a+32+j]-v[j])*t;
     this.tick=f+t;
     this.detail=control.detail??.85;
+    this.shadowSize=control.shadow??2048;
     this.time=frame/24;
     this.v=v;
     // Looking around a paused scene changes the lens, not the world.

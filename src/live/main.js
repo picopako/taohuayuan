@@ -1,6 +1,7 @@
 import {startGL} from './device.js';
 import {startGPU} from './native.js';
 import {loadWorld} from './load.js';
+import {Governor,levels,settings,startLevel} from './quality.js';
 
 const $=q=>document.querySelector(q);
 const audio=$('#sound'),bar=$('#time'),toc=$('#chapters'),prefs=$('#preferences');
@@ -30,20 +31,18 @@ const focus=()=>({x:0,y:0,yaw:0,pitch:0,zoom:1});
 const pad=n=>String(n).padStart(2,'0');
 const stamp=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-const levels=[
-  {width:896,detail:.39},{width:1152,detail:.56},{width:1440,detail:.74},
-  {width:1664,detail:1.0},{width:1920,detail:1.21},{width:2400,detail:1.51}
-];
-const settings={light:1,high:4,ultra:5};
-let auto=innerWidth<720?1:3,quality='auto',fps=0;
+let quality='auto';
 let engine,visible=true,dirty=true,resume=false,quiet,current=-1,stats;
-let move=focus(),preview=false,last=0,elapsed=0,reads=0,success=0,busy=0;
+let move=focus(),preview=false,last=0,busy=0;
 const fingers=new Map();
 try{
   const q=localStorage.getItem('wuling-quality');
   if(Object.hasOwn(settings,q))quality=q;
 }catch{}
-const active=()=>levels[settings[quality]??auto];
+const device={width:innerWidth,touch:matchMedia('(pointer:coarse)').matches,
+  cores:navigator.hardwareConcurrency||8,memory:navigator.deviceMemory??8};
+let governor;
+const active=()=>levels[settings[quality]??governor.level];
 function refreshLevel(){
   for(const el of prefs.querySelectorAll('[data-level]')){
     const on=el.dataset.level===quality;
@@ -51,23 +50,16 @@ function refreshLevel(){
     if(on)$('#quality').textContent='画质 · '+el.querySelector('b').textContent;
   }
   if(!engine)return;
-  $('#engine').textContent=engine.name+'　·　'+canvas.width+' × '+canvas.height+(fps?'　·　'+Math.round(fps)+' 帧/秒':'');
+  $('#engine').textContent=engine.name+'　·　'+canvas.width+' × '+canvas.height+(governor.fps?'　·　'+Math.round(governor.fps)+' 帧/秒':'');
 }
-// Ignore the first frames after a seek, page switch, or quality change. Drop
-// detail before the viewer notices sustained judder. Raise it more slowly.
+// Time only frames that follow another drawn frame, whether the story is
+// playing or the viewer is looking around a paused scene.
 function sampleRate(now){
-  const dt=now-last;
+  const dt=last?now-last:0;
   last=now;
-  if(dt<3||dt>350||document.hidden||audio.paused)return;
-  elapsed+=dt;reads++;
-  if(elapsed<760)return;
-  fps=1000*reads/elapsed;elapsed=reads=0;
-  if(quality!=='auto')return;
-  const prev=auto;
-  if(fps<34&&auto>0){auto=Math.max(0,auto-(fps<21?2:1));success=0}
-  else if(fps>=55&&auto<4){if(++success>=6){auto++;success=0}}
-  else success=0;
-  if(prev!==auto){last=0;dirty=true}
+  if(document.hidden)return;
+  if(quality==='auto'){if(governor.sample(dt))dirty=true}
+  else if(dt>3&&dt<350)governor.fps=governor.fps?governor.fps+.05*(1000/dt-governor.fps):1000/dt;
 }
 function reset(){move=focus();dirty=true}
 function wake(){
@@ -92,7 +84,7 @@ async function play(){
 }
 function toggle(){audio.paused?play():audio.pause()}
 function seek(t){
-  preview=false;last=elapsed=reads=0;
+  preview=false;last=0;governor?.fresh();
   audio.currentTime=clamp(Number(t)||0,0,247.999);
   reset();wake();buttons();
 }
@@ -130,7 +122,7 @@ $('#quality').onclick=()=>{refreshLevel();enter(prefs)};
 prefs.querySelectorAll('[data-level]').forEach(el=>el.onclick=()=>{
   quality=el.dataset.level;
   try{localStorage.setItem('wuling-quality',quality)}catch{}
-  last=elapsed=reads=success=0;dirty=true;refreshLevel();prefs.close();
+  last=0;governor.fresh();dirty=true;refreshLevel();prefs.close();
 });
 for(const modal of [prefs,toc]){
   modal.querySelector('.close').onclick=()=>modal.close();
@@ -181,15 +173,18 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('visibilitychange',()=>{last=0;dirty=true});
+// A paused, untouched scene is not drawn. Do not count the pause as a slow frame.
+let idle=0;
 function draw(now){
   const t=audio.currentTime;
   if(dirty||current!==t){
+    dirty=false;
     sampleRate(now);
     const n=Math.floor(t*24)+1,prior=Math.floor(current*24)+1;
     if(current>=0&&n>prior)for(const cut of engine.world.raw.cuts)if(cut>prior&&cut<=n){reset();break}
-    current=t;dirty=false;
+    current=t;
     const level=active();
-    move.detail=level.detail;
+    move.detail=level.detail;move.shadow=level.shadow;
     const widthLimit=clamp(Number(url.get('width'))||level.width,320,3840);
     stats=engine.frame(t,move,widthLimit);
     bar.value=t;
@@ -203,7 +198,8 @@ function draw(now){
     const iw=Math.round(sw*ratio),ih=Math.round(sh*ratio);
     if(inkCanvas.width!==iw||inkCanvas.height!==ih){inkCanvas.width=iw;inkCanvas.height=ih}
     if(visible)ink.draw(t);else ink.clear();
-  }
+    idle=0;
+  }else if(++idle>2)last=0;
   busy=requestAnimationFrame(draw);
 }
 function progress(p){
@@ -230,6 +226,7 @@ function releaseEngine(){
 }
 async function start(source,native){
   engine=await (native?startGPU:startGL)(canvas,source,progress);
+  governor??=new Governor(startLevel({...device,gpu:engine.gpu}));
   dirty=true;buttons();refreshLevel();
   draw(performance.now());
   const error=engine.gl?.getError();
@@ -273,7 +270,7 @@ async function switchEdition(next){
   changing=true;
   const playing=!audio.paused;
   audio.pause();releaseEngine();
-  last=elapsed=reads=fps=success=0;
+  last=0;governor.fresh();
   $('#loader').hidden=false;$('#retry').hidden=true;
   document.body.dataset.ready='loading';
   style=next;
@@ -315,7 +312,7 @@ async function init(switching=false){
     $('#loader').hidden=true;
     document.body.dataset.engine=engine.name;
     document.body.dataset.ready='yes';
-    if(url.has('check'))window.inspector={engine,seek,style,stats:()=>({...stats,fps,auto,quality})};
+    if(url.has('check'))window.inspector={engine,seek,style,stats:()=>({...stats,fps:governor.fps,auto:governor.level,quality})};
   }catch(e){failed(e)}
 }
 init();

@@ -43,7 +43,7 @@ float shadeLight(vec3 p,vec3 n){
   vec3 q=(shadowMatrix*vec4(p+n*eps*.87,1.)).xyz*.5+.5;
   if(any(lessThan(q,vec3(.001)))||any(greaterThan(q,vec3(.999))))return 1.;
   q.z-=eps*(.0028+.0024*(1.-abs(dot(n,sun.xyz))));
-  vec2 delta=vec2(.61/2048.,.29/2048.);
+  vec2 delta=vec2(.61,.29)/float(textureSize(shadows,0).x);
   return .25*(texture(shadows,q+vec3(delta,0.))+texture(shadows,q-vec3(delta,0.))+
               texture(shadows,q+vec3(delta.y,-delta.x,0.))+texture(shadows,q-vec3(delta.y,-delta.x,0.)));
 }

@@ -61,7 +61,7 @@ export async function startGL(canvas,source,progress){
   const atlas=await loadMaps(g,source.textures);
   progress(.91,'textures');
   const world=new World(g,source);
-  const shade=target(g,2048,2048,true,false);
+  let shade=target(g,2048,2048,true,false);
   let base,wet,mirror;
   const bind=(slot,tex,loc,kind=g.TEXTURE_2D)=>{
     if(loc===null)return;
@@ -112,6 +112,7 @@ export async function startGL(canvas,source,progress){
       mirror=target(g,Math.ceil(w*.51),Math.ceil(h*.51),false,hdr);
     }
     world.update(seconds,aspect,control);
+    if(world.shadowSize!==shade.w){shade.free();shade=target(g,world.shadowSize,world.shadowSize,true,false)}
     const {v,overWater}=world;
     g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);
     set(shade);use(sun,1);world.draw(sun,1,false,sunSolid,use);
@@ -137,5 +138,7 @@ export async function startGL(canvas,source,progress){
     return {faces:world.faces,calls:world.batches,eye:world.eye.toArray()};
   }
   progress(1,'done');
-  return {frame,world,gl:g,name:'WebGL 2'};
+  const info=g.getExtension('WEBGL_debug_renderer_info');
+  const gpu=String(g.getParameter(info?info.UNMASKED_RENDERER_WEBGL:g.RENDERER));
+  return {frame,world,gl:g,gpu,name:'WebGL 2'};
 }
