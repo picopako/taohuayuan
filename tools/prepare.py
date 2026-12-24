@@ -85,6 +85,8 @@ def prepare():
     subprocess.run(['patch', '-s', '-p1', '-i', str(ROOT / 'tools/webxr.patch')], check=True, cwd=OUT)
     subprocess.run(['patch', '-s', '-p1', '-i', str(ROOT / 'tools/styles.patch')], check=True, cwd=OUT)
     strip_alternate_shaders()
+    # Headset renderer hooks and the even paper grain, on the finished tree.
+    subprocess.run(['patch', '-s', '-p1', '-i', str(ROOT / 'tools/headset.patch')], check=True, cwd=OUT)
     print('已生成全空间版。运行 node tools/serve.mjs 后打开 http://localhost:8979/wuling/')
 
 

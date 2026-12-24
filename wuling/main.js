@@ -1,8 +1,8 @@
-import {installTour} from '../stereo.mjs?v=4';
+import {installTour} from '../stereo.mjs?v=5';
 let tour;
-import {startGL} from './device.js?v=4';
-import {startGPU} from './native.js';
-import {loadWorld} from './load.js';
+import {startGL} from './device.js?v=5';
+import {startGPU} from './native.js?v=5';
+import {loadWorld} from './load.js?v=5';
 
 const $=q=>document.querySelector(q);
 const audio=$('#sound'),bar=$('#time'),toc=$('#chapters'),prefs=$('#preferences');

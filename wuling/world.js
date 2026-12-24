@@ -1,38 +1,43 @@
-import {terrainLOD} from '../fast.mjs?v=4';
-import {Scene} from './scene.js?v=4';
+import {readCutouts,splitGround} from '../meshes.mjs?v=5';
+import {Scene} from './scene.js?v=5';
 
 function upload(gl,target,bytes,usage=gl.STATIC_DRAW){
   const x=gl.createBuffer();gl.bindBuffer(target,x);gl.bufferData(target,bytes,usage);return x;
 }
 
+// The packed 20-byte vertex shared by every mesh.
+export function layoutVertex(gl){
+  const attribute=(location,n,type,normalized,offset)=>{
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location,n,type,normalized,20,offset);
+  };
+  attribute(0,4,gl.UNSIGNED_SHORT,false,0);
+  attribute(1,4,gl.BYTE,true,8);
+  attribute(2,4,gl.UNSIGNED_BYTE,true,12);
+  attribute(3,2,gl.HALF_FLOAT,false,16);
+}
 // Keep independent buffers. One interleaved scene-sized ARRAY_BUFFER + EBO
 // triggers costly, repeated index validation for many small VAOs on ANGLE.
-function initGeometry(gl,items){
-  const attribute=(location,n,type,normalized,stride,offset)=>{
-    gl.enableVertexAttribArray(location);
-    gl.vertexAttribPointer(location,n,type,normalized,stride,offset);
-  };
 
+function initGeometry(gl,items){
   for(const o of items){
-    if(navigator.xr)terrainLOD(o);
+    if(navigator.xr)splitGround(o);
     const {vertices,indices,n,morph}=o;
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
-    upload(gl,gl.ARRAY_BUFFER,vertices);
-    attribute(0,4,gl.UNSIGNED_SHORT,false,20,0);
-    attribute(1,4,gl.BYTE,true,20,8);
-    attribute(2,4,gl.UNSIGNED_BYTE,true,20,12);
-    attribute(3,2,gl.HALF_FLOAT,false,20,16);
+    const sources=[upload(gl,gl.ARRAY_BUFFER,vertices)];
+    layoutVertex(gl);
     const buffers=[];
     if(morph)for(let j=0;j<2;j++){
       buffers.push(upload(gl,gl.ARRAY_BUFFER,12*n,gl.DYNAMIC_DRAW));
-      attribute(4+j,3,gl.FLOAT,false,12,0);
+      gl.enableVertexAttribArray(4+j);
+      gl.vertexAttribPointer(4+j,3,gl.FLOAT,false,12,0);
     }
 
-    upload(gl,gl.ELEMENT_ARRAY_BUFFER,indices);
+    sources.push(upload(gl,gl.ELEMENT_ARRAY_BUFFER,indices));
     o.buffers=buffers;
     o.type=o.long?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT;
-    o.vao=vao;
+    o.vao=vao;o.source=sources;
     o.indices=o.vertices=null;
   }
   gl.bindVertexArray(null);
@@ -41,6 +46,7 @@ export class World extends Scene {
   constructor(gl,data){
     super(data);
     this.gl=gl;
+    if(navigator.xr)readCutouts(this.items,this.raw.material,data.textures);
     initGeometry(gl,this.items);
     this.table=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.table);
